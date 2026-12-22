@@ -32,7 +32,7 @@
   function reparentItems(items, newParentBlock) {
     for (let i = 0; i < items.length; i++) {
       const t = items[i].type;
-      if (t === "sup" || t === "frac" || t === "integral") {
+      if (t === "sup" || t === "frac" || t === "integral" || t === "root") {
         items[i].parentBlock = newParentBlock;
       }
     }
@@ -125,6 +125,44 @@
 
     while (i < n) {
       const ch = str[i];
+
+      // `sqrt(...)`, `cbrt(...)`, `nthroot(body, n)`, `root(n, body)` を根号ブロックに変換
+      const rootMatch = /^(sqrt|cbrt|nthroot|root)\(/.exec(str.slice(i));
+      if (rootMatch && (i === 0 || !/[a-zA-Z0-9_]/.test(str[i - 1]))) {
+        const fnName = rootMatch[1];
+        let depth = 1;
+        let j = i + fnName.length + 1;
+        while (j < n && depth > 0) {
+          if (str[j] === "(") depth++;
+          else if (str[j] === ")") depth--;
+          j++;
+        }
+        if (depth === 0) {
+          const inner = str.slice(i + fnName.length + 1, j - 1);
+          const args = splitTopLevelArgs3(inner);
+          const rootNode = { type: "root", index: null, body: null, parentBlock: block };
+          if (fnName === "sqrt" && args.length === 1) {
+            rootNode.body = parseStringToBlock(args[0], rootNode, "root-body");
+            block.items.push(rootNode);
+            i = j;
+            continue;
+          } else if (fnName === "cbrt" && args.length === 1) {
+            rootNode.index = parseStringToBlock("3", rootNode, "root-index");
+            rootNode.body = parseStringToBlock(args[0], rootNode, "root-body");
+            block.items.push(rootNode);
+            i = j;
+            continue;
+          } else if ((fnName === "nthroot" || fnName === "root") && args.length === 2) {
+            const bodyStr = fnName === "nthroot" ? args[0] : args[1];
+            const idxStr = fnName === "nthroot" ? args[1] : args[0];
+            rootNode.index = parseStringToBlock(idxStr, rootNode, "root-index");
+            rootNode.body = parseStringToBlock(bodyStr, rootNode, "root-body");
+            block.items.push(rootNode);
+            i = j;
+            continue;
+          }
+        }
+      }
 
       // `int(body, a, b)` をインテグラル記号付きブロックに変換
       if (str.startsWith("int(", i) && (i === 0 || !/[a-zA-Z0-9_]/.test(str[i - 1]))) {
@@ -346,6 +384,15 @@
         const lStr = serializeBlock(it.lower, forClipboard);
         const uStr = serializeBlock(it.upper, forClipboard);
         out.push("int(" + bStr + ", " + lStr + ", " + uStr + ")");
+      } else if (it.type === "root") {
+        const bStr = serializeBlock(it.body, forClipboard);
+        if (!it.index) {
+          out.push("sqrt(" + bStr + ")");
+        } else {
+          const iStr = serializeBlock(it.index, forClipboard);
+          if (iStr === "3") out.push("cbrt(" + bStr + ")");
+          else out.push("nthroot(" + bStr + ", " + iStr + ")");
+        }
       }
     }
     return out.join("");
@@ -433,9 +480,35 @@
 
     let rootBlock = parseStringToBlock(opts.value || "", null, null);
     let cursor = { block: rootBlock, offset: rootBlock.items.length };
+    let selection = null; // { block, anchor, focus } (範囲選択)
     let isFocused = false;
     let allSelected = false;
     let isComposing = false;
+    let isPointerSelecting = false;
+
+    function getSelectionRange(blk) {
+      if (!selection || selection.block !== blk || selection.anchor === selection.focus) return null;
+      return [Math.min(selection.anchor, selection.focus), Math.max(selection.anchor, selection.focus)];
+    }
+
+    function deleteSelectionIfAny() {
+      if (allSelected) {
+        rootBlock = createBlock(null, null);
+        cursor = { block: rootBlock, offset: 0 };
+        allSelected = false;
+        selection = null;
+        return true;
+      }
+      if (selection && selection.anchor !== selection.focus) {
+        const lo = Math.min(selection.anchor, selection.focus);
+        const hi = Math.max(selection.anchor, selection.focus);
+        selection.block.items.splice(lo, hi - lo);
+        cursor = { block: selection.block, offset: lo };
+        selection = null;
+        return true;
+      }
+      return false;
+    }
 
     function getActiveMode() {
       if (!cursor.block.parentNode) return null;
@@ -445,6 +518,8 @@
       if (cursor.block.parentSlot === "int-lower") return "int-lower";
       if (cursor.block.parentSlot === "int-upper") return "int-upper";
       if (cursor.block.parentSlot === "int-body") return "int-body";
+      if (cursor.block.parentSlot === "root-index") return "root-index";
+      if (cursor.block.parentSlot === "root-body") return "root-body";
       return null;
     }
 
@@ -470,11 +545,7 @@
     }
 
     function clearIfAllSelected() {
-      if (!allSelected) return false;
-      rootBlock = createBlock(null, null);
-      cursor = { block: rootBlock, offset: 0 };
-      allSelected = false;
-      return true;
+      return deleteSelectionIfAny();
     }
 
     /** 指数モード開始（`^` キーまたはパレットの xⁿ） */
@@ -589,6 +660,29 @@
         if (ch === "=" && cursor.block.parentNode) {
           exitAllSubBlocks();
         }
+        // `sqrt` または `cbrt` と入力したら自動で根号ブロック（√□ / ∛□）に変換
+        if (ch === "t" && cursor.offset >= 3) {
+          const prev3 = cursor.block.items.slice(cursor.offset - 3, cursor.offset);
+          const prev4 = cursor.offset >= 4 ? cursor.block.items[cursor.offset - 4] : null;
+          const prev4IsAlpha = prev4 && prev4.type === "char" && /[a-zA-Z]/.test(prev4.ch);
+          if (!prev4IsAlpha && prev3.every(function (it) { return it.type === "char"; })) {
+            const w3 = prev3.map(function (it) { return it.ch; }).join("");
+            if (w3 === "sqr" || w3 === "cbr") {
+              const rootNode = {
+                type: "root",
+                index: w3 === "cbr" ? parseStringToBlock("3", null, "root-index") : null,
+                body: null,
+                parentBlock: cursor.block
+              };
+              if (rootNode.index) rootNode.index.parentNode = rootNode;
+              rootNode.body = createBlock(rootNode, "root-body");
+              cursor.block.items.splice(cursor.offset - 3, 3, rootNode);
+              cursor = { block: rootNode.body, offset: 0 };
+              notifyChange();
+              return;
+            }
+          }
+        }
         // `pi` と入力したら自動で `π` に変換（直前が `p` で、その前が英字でない場合）
         if (ch === "i" && cursor.offset >= 1) {
           const prevIt = cursor.block.items[cursor.offset - 1];
@@ -626,7 +720,7 @@
       let lastInserted = null;
       for (let i = 0; i < parsedFrag.items.length; i++) {
         const item = parsedFrag.items[i];
-        if (item.type === "sup" || item.type === "frac" || item.type === "integral") item.parentBlock = cursor.block;
+        if (item.type === "sup" || item.type === "frac" || item.type === "integral" || item.type === "root") item.parentBlock = cursor.block;
         cursor.block.items.splice(cursor.offset, 0, item);
         cursor.offset++;
         lastInserted = item;
@@ -636,6 +730,8 @@
       } else if (lastInserted && lastInserted.type === "frac" && lastInserted.den.items.length === 0) {
         cursor = { block: lastInserted.den, offset: 0 };
       } else if (lastInserted && lastInserted.type === "integral" && lastInserted.body.items.length === 0) {
+        cursor = { block: lastInserted.body, offset: 0 };
+      } else if (lastInserted && lastInserted.type === "root" && lastInserted.body.items.length === 0) {
         cursor = { block: lastInserted.body, offset: 0 };
       } else if (cursorBack && cursorBack > 0) {
         cursor.offset = Math.max(0, cursor.offset - cursorBack);
@@ -845,9 +941,10 @@
       span.className = "m-block";
 
       const styles = classifyCharStyles(block.items);
+      const selRange = getSelectionRange(block);
 
       for (let i = 0; i <= block.items.length; i++) {
-        if (isFocused && !allSelected && cursor.block === block && cursor.offset === i) {
+        if (isFocused && !allSelected && !selRange && cursor.block === block && cursor.offset === i) {
           const caret = document.createElement("span");
           caret.className = "m-caret";
           span.appendChild(caret);
@@ -856,22 +953,38 @@
         if (i === block.items.length) break;
 
         const it = block.items[i];
+        const isSel = selRange && i >= selRange[0] && i < selRange[1];
         if (it.type === "char") {
           const chEl = document.createElement("span");
-          chEl.className = styles[i];
+          chEl.className = styles[i] + (isSel ? " m-selected" : "");
+          chEl.dataset.idx = String(i);
           chEl.textContent = it.ch === "-" ? "−" : it.ch;
-          (function (targetBlock, idx) {
-            chEl.addEventListener("mousedown", function (e) {
+          (function (targetBlock, idx, el) {
+            el.addEventListener("mousedown", function (e) {
               e.preventDefault();
               e.stopPropagation();
               allSelected = false;
-              const rect = chEl.getBoundingClientRect();
+              const rect = el.getBoundingClientRect();
               const isRightHalf = e.clientX > rect.left + rect.width / 2;
-              cursor = { block: targetBlock, offset: isRightHalf ? idx + 1 : idx };
+              const pos = isRightHalf ? idx + 1 : idx;
+              cursor = { block: targetBlock, offset: pos };
+              selection = { block: targetBlock, anchor: pos, focus: pos };
+              isPointerSelecting = true;
               focusEditor();
               notifyCursorMove();
             });
-          })(block, i);
+            el.addEventListener("mousemove", function (e) {
+              if (!isPointerSelecting || !selection || selection.block !== targetBlock) return;
+              const rect = el.getBoundingClientRect();
+              const isRightHalf = e.clientX > rect.left + rect.width / 2;
+              const pos = isRightHalf ? idx + 1 : idx;
+              if (selection.focus !== pos) {
+                selection.focus = pos;
+                cursor = { block: targetBlock, offset: pos };
+                render();
+              }
+            });
+          })(block, i, chEl);
           span.appendChild(chEl);
         } else if (it.type === "sup") {
           const supEl = document.createElement("span");
@@ -995,6 +1108,50 @@
           intEl.appendChild(bodyEl);
           intEl.appendChild(dxEl);
           span.appendChild(intEl);
+        } else if (it.type === "root") {
+          const rootWrap = document.createElement("span");
+          rootWrap.className = "m-root" + (isSel ? " m-selected" : "");
+
+          if (it.index) {
+            const idxEl = document.createElement("span");
+            idxEl.className = "m-root-index" + (isFocused && isBlockAncestorOf(it.index, cursor.block) ? " active-slot" : "");
+            idxEl.appendChild(renderSlotContent(it.index, "m-slot-placeholder"));
+            (function (ib) {
+              idxEl.addEventListener("mousedown", function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                allSelected = false;
+                selection = null;
+                cursor = { block: ib, offset: ib.items.length };
+                focusEditor();
+                notifyCursorMove();
+              });
+            })(it.index);
+            rootWrap.appendChild(idxEl);
+          }
+
+          const radEl = document.createElement("span");
+          radEl.className = "m-root-rad";
+          radEl.textContent = "√";
+
+          const bodyEl = document.createElement("span");
+          bodyEl.className = "m-root-body" + (isFocused && isBlockAncestorOf(it.body, cursor.block) ? " active-slot" : "");
+          bodyEl.appendChild(renderSlotContent(it.body, "m-slot-placeholder"));
+          (function (rb) {
+            bodyEl.addEventListener("mousedown", function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              allSelected = false;
+              selection = null;
+              cursor = { block: rb, offset: rb.items.length };
+              focusEditor();
+              notifyCursorMove();
+            });
+          })(it.body);
+
+          rootWrap.appendChild(radEl);
+          rootWrap.appendChild(bodyEl);
+          span.appendChild(rootWrap);
         }
       }
 
@@ -1035,6 +1192,10 @@
       }
       focusEditor();
       notifyCursorMove();
+    });
+
+    window.addEventListener("mouseup", function () {
+      isPointerSelecting = false;
     });
 
     proxyInput.addEventListener("focus", function () {

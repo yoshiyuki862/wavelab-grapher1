@@ -967,6 +967,55 @@ body {
   opacity: 0.9;
 }
 
+/* 根号ブロック（√x, ∛x, ⁿ√x） */
+.m-root {
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0 2px;
+  vertical-align: baseline;
+}
+
+.m-root-index {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 0.65em;
+  transform: translateY(-0.55em);
+  margin-right: -2px;
+  padding: 0 2px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+}
+
+.m-root-rad {
+  font-family: "KaTeX_Main", "Cambria Math", serif;
+  font-size: 1.15em;
+  line-height: 1;
+  color: var(--accent);
+  margin-right: 1px;
+  user-select: none;
+}
+
+.m-root-body {
+  display: inline-flex;
+  align-items: baseline;
+  border-top: 1.5px solid var(--text-primary);
+  padding: 1px 3px 0;
+  min-width: 14px;
+  border-radius: 2px;
+}
+
+.m-root-index.active-slot,
+.m-root-body.active-slot {
+  background: var(--accent-soft);
+}
+
+/* ドラッグ範囲選択ハイライト */
+.m-selected {
+  background: var(--accent-soft);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
 /* 肩の上の指数ボックス（`^` は表示せず右上へ小さく配置） */
 .m-sup {
   display: inline-flex;
@@ -1752,6 +1801,17 @@ input[type="range"].expr-range::-webkit-slider-thumb {
 
 .keypad-body.alpha-grid {
   grid-template-columns: repeat(7, 1fr);
+}
+
+/* Desmos風 3ブロック配置（左4列・中4列・右2列） */
+.keypad-body.desmos-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr) 5px repeat(4, 1fr) 5px repeat(2, 1fr);
+  gap: 4px 3px;
+}
+
+.kp-spacer {
+  pointer-events: none;
 }
 
 /* ==========================================================================

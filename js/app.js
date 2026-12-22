@@ -24,39 +24,58 @@
   // かんたん数式入力パレット（キーボード不要・スマホ完結の4タブ構成）
   const KEYPAD_TABS = {
     basic: [
+      // 行1
+      { label: "x", insert: "x", cls: "kp-math-var" },
+      { label: "y", insert: "y", cls: "kp-math-var" },
+      { label: "a²", insert: "^2", cls: "kp-math-var", title: "2乗" },
+      { label: "aᵇ", insert: "^()", cls: "kp-math-var", title: "べき乗・指数モード (^)" },
+      { spacer: true },
       { label: "7", insert: "7", cls: "kp-num" },
       { label: "8", insert: "8", cls: "kp-num" },
       { label: "9", insert: "9", cls: "kp-num" },
-      { label: "分数 a/b", insert: "/", cls: "kp-op", title: "縦積み分数に変換 (/キー)" },
-      { label: "( )", insert: "()", back: 1, title: "括弧" },
-      { label: "⌫", action: "backspace", cls: "kp-action", title: "1文字削除" },
+      { label: "÷", insert: "/", cls: "kp-op", title: "縦積み分数 (/)" },
+      { spacer: true },
+      { label: "関数", switchTab: "funcs", cls: "kp-action", span2: true, title: "三角・対数・微分積分の関数一覧へ" },
 
+      // 行2
+      { label: "(", insert: "(" },
+      { label: ")", insert: ")" },
+      { label: "π", insert: "π", cls: "kp-math-var", title: "円周率 π" },
+      { label: "e", insert: "e", cls: "kp-math-var", title: "ネイピア数 e" },
+      { spacer: true },
       { label: "4", insert: "4", cls: "kp-num" },
       { label: "5", insert: "5", cls: "kp-num" },
       { label: "6", insert: "6", cls: "kp-num" },
       { label: "×", insert: "*", cls: "kp-op" },
-      { label: "x", insert: "x", cls: "kp-num kp-math-var" },
-      { label: "y", insert: "y", cls: "kp-num kp-math-var" },
+      { spacer: true },
+      { label: "←", action: "left", title: "左へ移動" },
+      { label: "→", action: "right", title: "右へ移動・指数/分数から戻る" },
 
+      // 行3
+      { label: "|a|", insert: "||", back: 1, cls: "kp-math-var", title: "絶対値" },
+      { label: ",", insert: "," },
+      { label: "√", insert: "sqrt()", back: 1, title: "平方根 √" },
+      { label: "Space", action: "space", title: "スペース / 指数・分母から抜ける" },
+      { spacer: true },
       { label: "1", insert: "1", cls: "kp-num" },
       { label: "2", insert: "2", cls: "kp-num" },
       { label: "3", insert: "3", cls: "kp-num" },
       { label: "−", insert: "-", cls: "kp-op" },
-      { label: "x²", insert: "^2", cls: "kp-math-var", title: "2乗を挿入" },
-      { label: "xⁿ", insert: "^()", cls: "kp-math-var", title: "肩の上の指数入力モード (^キー)" },
+      { spacer: true },
+      { label: "⌫", action: "backspace", cls: "kp-action", span2: true, title: "1文字削除" },
 
+      // 行4
+      { label: "ABC", switchTab: "alpha", cls: "kp-action", title: "アルファベット・ギリシャ文字へ" },
+      { label: "応用", switchTab: "adv", cls: "kp-action", title: "不等号・波形・記号へ" },
+      { label: "d/dx", insert: "d/dx ", title: "微分 d/dx" },
+      { label: "∫", insert: "int(, 0, 2)", back: 6, title: "定積分 ∫" },
+      { spacer: true },
       { label: "0", insert: "0", cls: "kp-num" },
       { label: ".", insert: ".", cls: "kp-num" },
       { label: "=", insert: "=", cls: "kp-op" },
       { label: "+", insert: "+", cls: "kp-op" },
-      { label: "←", action: "left", title: "左へ移動" },
-      { label: "→", action: "right", title: "右へ移動・指数/分数から戻る" },
-
-      { label: "π", insert: "pi", title: "円周率 π" },
-      { label: "e", insert: "e", title: "ネイピア数 e" },
-      { label: "√( )", insert: "sqrt()", back: 1, title: "平方根" },
-      { label: "Space", action: "space", title: "スペース / 指数・分母から抜ける" },
-      { label: "↵ 改行", action: "enter", cls: "kp-enter", span2: true, title: "新しい数式行を追加" }
+      { spacer: true },
+      { label: "↵", action: "enter", cls: "kp-enter", span2: true, title: "新しい数式行を追加" }
     ],
     funcs: [
       { label: "sin", insert: "sin ", title: "sin x のように括弧なしで入力可" },
@@ -2132,8 +2151,19 @@
     const btns = KEYPAD_TABS[tabName] || [];
     els.keypadBody.innerHTML = "";
     els.keypadBody.classList.toggle("alpha-grid", tabName === "alpha");
+    els.keypadBody.classList.toggle("desmos-grid", tabName === "basic");
+
+    document.querySelectorAll(".keypad-tab").forEach(function (tb) {
+      tb.classList.toggle("active", tb.dataset.kpTab === tabName);
+    });
 
     btns.forEach(function (b) {
+      if (b.spacer) {
+        const sp = document.createElement("div");
+        sp.className = "kp-spacer";
+        els.keypadBody.appendChild(sp);
+        return;
+      }
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "kp-btn" + (b.span2 ? " span-2" : "") + (b.cls ? " " + b.cls : "");
@@ -2144,7 +2174,9 @@
         e.preventDefault();
       });
       btn.addEventListener("click", function () {
-        if (b.action) {
+        if (b.switchTab) {
+          renderKeypadTab(b.switchTab);
+        } else if (b.action) {
           runEditorAction(b.action);
         } else {
           insertIntoActiveInput(b.insert, b.back || 0);
