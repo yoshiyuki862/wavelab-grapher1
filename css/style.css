@@ -1,0 +1,1829 @@
+/* ==========================================================================
+   WaveLab Grapher — インタラクティブ数式グラフ作成・比較ツール
+   ダーク（オシロスコープ計測器風）＆ ライト（教科書・レポート風）対応スタイル
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  --bg-app: #0b101b;
+  --bg-surface: #121a2a;
+  --bg-surface-elevated: #182338;
+  --bg-input: #0c1321;
+  --border-subtle: #22304a;
+  --border-strong: #354b72;
+
+  --text-primary: #eef3fb;
+  --text-secondary: #a8b8d2;
+  --text-muted: #6e81a0;
+
+  --accent: #38bdf8;
+  --accent-strong: #0ea5e9;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+
+  --trace-1: #38bdf8;
+  --trace-2: #fbbf24;
+  --trace-3: #34d399;
+  --trace-4: #f472b6;
+
+  --plot-bg: #080d17;
+  --plot-grid-major: rgba(148, 163, 184, 0.19);
+  --plot-grid-minor: rgba(148, 163, 184, 0.065);
+  --plot-axis: rgba(226, 232, 240, 0.72);
+  --plot-text: #cbd5e1;
+  --plot-subtext: #94a3b8;
+
+  --danger: #f87171;
+  --danger-bg: rgba(248, 113, 113, 0.14);
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+[data-theme="light"] {
+  --bg-app: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f8fafc;
+  --bg-input: #f8fafc;
+  --border-subtle: #dbe3ee;
+  --border-strong: #b6c5dc;
+
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+
+  --accent: #0284c7;
+  --accent-strong: #0369a1;
+  --accent-soft: rgba(2, 132, 199, 0.11);
+
+  --trace-1: #0284c7;
+  --trace-2: #d97706;
+  --trace-3: #059669;
+  --trace-4: #db2777;
+
+  --plot-bg: #ffffff;
+  --plot-grid-major: rgba(15, 23, 42, 0.15);
+  --plot-grid-minor: rgba(15, 23, 42, 0.055);
+  --plot-axis: rgba(15, 23, 42, 0.82);
+  --plot-text: #0f172a;
+  --plot-subtext: #475569;
+
+  --danger: #dc2626;
+  --danger-bg: rgba(220, 38, 38, 0.09);
+  --shadow-card: 0 4px 16px rgba(15, 23, 42, 0.07);
+}
+
+[data-theme="midnight"] {
+  --bg-app: #0f0d1f;
+  --bg-surface: #17142e;
+  --bg-surface-elevated: #211d3f;
+  --bg-input: #110e24;
+  --border-subtle: #2e2954;
+  --border-strong: #463f7d;
+
+  --text-primary: #f3f1ff;
+  --text-secondary: #b9b2de;
+  --text-muted: #7f77ad;
+
+  --accent: #a78bfa;
+  --accent-strong: #8b5cf6;
+  --accent-soft: rgba(167, 139, 250, 0.16);
+
+  --trace-1: #a78bfa;
+  --trace-2: #2dd4bf;
+  --trace-3: #fb7185;
+  --trace-4: #facc15;
+
+  --plot-bg: #0b0918;
+  --plot-grid-major: rgba(167, 139, 250, 0.19);
+  --plot-grid-minor: rgba(167, 139, 250, 0.07);
+  --plot-axis: rgba(237, 233, 254, 0.78);
+  --plot-text: #ddd6fe;
+  --plot-subtext: #a5b4fc;
+
+  --danger: #fb7185;
+  --danger-bg: rgba(251, 113, 133, 0.15);
+  --shadow-card: 0 8px 26px rgba(6, 4, 20, 0.45);
+}
+
+[data-theme="paper"] {
+  --bg-app: #ebe6d8;
+  --bg-surface: #faf6eb;
+  --bg-surface-elevated: #f2ece0;
+  --bg-input: #fffdf7;
+  --border-subtle: #d8cfb8;
+  --border-strong: #bcae91;
+
+  --text-primary: #2d2922;
+  --text-secondary: #524b3f;
+  --text-muted: #7e7565;
+
+  --accent: #b45309;
+  --accent-strong: #92400e;
+  --accent-soft: rgba(180, 83, 9, 0.11);
+
+  --trace-1: #1d4ed8;
+  --trace-2: #b45309;
+  --trace-3: #15803d;
+  --trace-4: #be185d;
+
+  --plot-bg: #fdfaf2;
+  --plot-grid-major: rgba(120, 102, 70, 0.22);
+  --plot-grid-minor: rgba(120, 102, 70, 0.08);
+  --plot-axis: rgba(45, 41, 34, 0.85);
+  --plot-text: #2d2922;
+  --plot-subtext: #655c4c;
+
+  --danger: #b91c1c;
+  --danger-bg: rgba(185, 28, 28, 0.09);
+  --shadow-card: 0 4px 14px rgba(65, 52, 30, 0.09);
+}
+
+[data-theme="forest"] {
+  --bg-app: #0b1612;
+  --bg-surface: #11211b;
+  --bg-surface-elevated: #182e26;
+  --bg-input: #0c1814;
+  --border-subtle: #244035;
+  --border-strong: #376150;
+
+  --text-primary: #ecfdf5;
+  --text-secondary: #a7d0bf;
+  --text-muted: #6c9684;
+
+  --accent: #34d399;
+  --accent-strong: #10b981;
+  --accent-soft: rgba(52, 211, 153, 0.15);
+
+  --trace-1: #34d399;
+  --trace-2: #fbbf24;
+  --trace-3: #38bdf8;
+  --trace-4: #f472b6;
+
+  --plot-bg: #07100d;
+  --plot-grid-major: rgba(110, 231, 183, 0.16);
+  --plot-grid-minor: rgba(110, 231, 183, 0.055);
+  --plot-axis: rgba(209, 250, 229, 0.74);
+  --plot-text: #a7f3d0;
+  --plot-subtext: #6ee7b7;
+
+  --danger: #f87171;
+  --danger-bg: rgba(248, 113, 113, 0.14);
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+
+[data-theme="sunset"] {
+  --bg-app: #191015;
+  --bg-surface: #24161e;
+  --bg-surface-elevated: #311e29;
+  --bg-input: #1b1117;
+  --border-subtle: #472c3b;
+  --border-strong: #694157;
+
+  --text-primary: #fdf2f8;
+  --text-secondary: #dec0d0;
+  --text-muted: #9f798e;
+
+  --accent: #fb923c;
+  --accent-strong: #f97316;
+  --accent-soft: rgba(251, 146, 60, 0.15);
+
+  --trace-1: #fb923c;
+  --trace-2: #38bdf8;
+  --trace-3: #f472b6;
+  --trace-4: #a3e635;
+
+  --plot-bg: #120b0f;
+  --plot-grid-major: rgba(251, 146, 60, 0.16);
+  --plot-grid-minor: rgba(251, 146, 60, 0.055);
+  --plot-axis: rgba(254, 215, 170, 0.76);
+  --plot-text: #fed7aa;
+  --plot-subtext: #d6b2c5;
+
+  --danger: #fb7185;
+  --danger-bg: rgba(251, 113, 133, 0.15);
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 13.5px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* ==========================================================================
+   トップバー
+   ========================================================================== */
+.topbar {
+  flex-shrink: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-icon {
+  display: flex;
+  align-items: center;
+  color: var(--text-primary);
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.brand-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.brand-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.divider-v {
+  width: 1px;
+  height: 20px;
+  background: var(--border-subtle);
+  margin: 0 2px;
+}
+
+/* ドロップダウンメニュー */
+.dropdown-wrap {
+  position: relative;
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 280px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-card);
+  padding: 6px;
+  z-index: 100;
+}
+
+.sample-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  padding: 8px 10px;
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sample-item:hover {
+  background: var(--bg-surface-elevated);
+}
+
+.sample-item-title {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.sample-item-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ボタン共通 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.05s;
+  white-space: nowrap;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn-sm {
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+.full-w {
+  flex: 1;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #06121e;
+}
+
+[data-theme="light"] .btn-primary {
+  color: #ffffff;
+}
+
+.btn-primary:hover {
+  background: var(--accent-strong);
+}
+
+.btn-secondary {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.btn-secondary:hover,
+.btn-secondary.active {
+  border-color: var(--accent);
+}
+
+.btn-accent-outline {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn-accent-outline:hover {
+  background: var(--accent);
+  color: #06121e;
+}
+
+[data-theme="light"] .btn-accent-outline:hover {
+  color: #ffffff;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.btn-ghost:hover,
+.btn-ghost.active {
+  background: var(--bg-surface-elevated);
+  color: var(--accent);
+}
+
+.theme-picker-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 2px 8px 2px 7px;
+}
+
+.theme-picker-wrap:hover,
+.theme-picker-wrap:focus-within {
+  border-color: var(--accent);
+}
+
+.theme-picker-icon {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.theme-select {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 2px;
+  cursor: pointer;
+  outline: none;
+}
+
+.theme-select option {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.btn-icon {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+  padding: 6px 10px;
+}
+
+.btn-icon:hover {
+  border-color: var(--accent);
+}
+
+/* ==========================================================================
+   3ペインワークスペース
+   ========================================================================== */
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr) 316px;
+}
+
+.workspace.settings-collapsed {
+  grid-template-columns: 380px minmax(0, 1fr);
+}
+
+/* ==========================================================================
+   左パネル：Desmos風 数式リスト ＆ かんたん数式パレット
+   ========================================================================== */
+.expr-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.expr-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+
+.expr-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 個別の数式カード */
+.expr-card {
+  display: flex;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  overflow: hidden;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+
+.expr-card.focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.expr-card.has-error {
+  border-color: var(--danger);
+}
+
+/* 左端の番号＆カラー表示トグル帯＆並び替えコントロール */
+.expr-gutter {
+  width: 38px;
+  flex-shrink: 0;
+  background: var(--bg-input);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 0 4px;
+  gap: 4px;
+}
+
+.drag-handle {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: grab;
+  user-select: none;
+  padding: 1px 4px;
+  border-radius: 3px;
+  letter-spacing: -1px;
+}
+
+.drag-handle:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.expr-card.is-dragging {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.expr-card.drag-over-top {
+  box-shadow: 0 -2.5px 0 0 var(--accent);
+}
+
+.expr-card.drag-over-bottom {
+  box-shadow: 0 2.5px 0 0 var(--accent);
+}
+
+.reorder-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: auto;
+}
+
+.reorder-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.reorder-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.reorder-btn:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.expr-index {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.color-toggle-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.1s, opacity 0.15s;
+}
+
+.color-toggle-btn:hover {
+  transform: scale(1.12);
+}
+
+.color-toggle-btn.hidden-trace {
+  background: transparent !important;
+  opacity: 0.45;
+}
+
+.expr-main {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.expr-input-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.expr-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-family: "Consolas", "Monaco", "Segoe UI", monospace;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.expr-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* ==========================================================================
+   リッチ数式入力フィールド（`^` 非表示・肩付き指数入力モード対応）
+   ========================================================================== */
+.math-editor {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 7px 9px 5px;
+  cursor: text;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  user-select: none;
+}
+
+.math-editor.is-focused {
+  border-color: var(--accent);
+}
+
+.math-editor.is-all-selected .math-display {
+  background: var(--accent-soft);
+  border-radius: 3px;
+}
+
+.math-proxy-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: none;
+  pointer-events: none;
+  left: 8px;
+  bottom: 4px;
+}
+
+.math-placeholder {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.math-display {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: pre;
+  font-size: 17px;
+  line-height: 1.3;
+  padding-top: 2px;
+  font-family: "KaTeX_Main", "STIX Two Math", "Latin Modern Math", "Cambria Math", "Times New Roman", serif;
+}
+
+.m-block {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.m-char {
+  display: inline-block;
+  font-family: "KaTeX_Main", "STIX Two Math", "Latin Modern Math", "Cambria Math", "Times New Roman", serif;
+  font-weight: 400;
+}
+
+.m-char.m-var {
+  font-family: "KaTeX_Math", "STIX Two Math", "Latin Modern Math", "Cambria Math", "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 400;
+  padding: 0 0.6px;
+}
+
+.m-char.m-fn {
+  font-family: "KaTeX_Main", "STIX Two Math", "Latin Modern Math", "Cambria Math", "Times New Roman", serif;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.m-char.m-num {
+  font-family: "KaTeX_Main", "STIX Two Math", "Latin Modern Math", "Cambria Math", "Times New Roman", serif;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.m-char.m-op {
+  font-family: "KaTeX_Main", "STIX Two Math", "Latin Modern Math", "Cambria Math", "Times New Roman", serif;
+  font-style: normal;
+  font-weight: 400;
+  padding: 0 3px;
+  color: var(--accent);
+}
+
+/* 縦積み分数ボックス（`/` を表示せず分子／分母で表示） */
+.m-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 3px;
+  padding: 0 1px;
+  line-height: 1.08;
+  font-size: 0.88em;
+}
+
+.m-frac-num,
+.m-frac-den {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  min-width: 14px;
+  min-height: 1.15em;
+  padding: 0 3px 1px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.m-frac-den {
+  padding: 1px 3px 0;
+}
+
+.m-frac-num.active-slot,
+.m-frac-den.active-slot {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.m-frac-bar {
+  width: 100%;
+  min-width: 16px;
+  height: 0;
+  border-top: 1.6px solid var(--text-primary);
+  margin: 1.5px 0;
+}
+
+.m-slot-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 11px;
+  height: 13px;
+  border: 1px dashed var(--accent);
+  border-radius: 2px;
+  opacity: 0.85;
+}
+
+/* 肩の上の指数ボックス（`^` は表示せず右上へ小さく配置） */
+.m-sup {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 0.74em;
+  line-height: 1.1;
+  transform: translateY(-0.56em);
+  margin-left: 1px;
+  margin-right: 1.5px;
+  padding: 0 2px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.m-sup.active-sup {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.m-sup-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 10px;
+  height: 13px;
+  border: 1px dashed var(--accent);
+  border-radius: 2px;
+  opacity: 0.85;
+}
+
+/* 点滅カーソル */
+.m-caret {
+  display: inline-block;
+  width: 0;
+  height: 1.08em;
+  border-left: 1.8px solid var(--accent);
+  margin-right: -1.8px;
+  vertical-align: -0.15em;
+  animation: mathCaretBlink 1.02s steps(1) infinite;
+  pointer-events: none;
+}
+
+@keyframes mathCaretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+/* 指数モード中インジケータ（クリックでも通常位置に戻れる） */
+.sup-mode-badge {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.sup-mode-badge:hover {
+  background: var(--accent);
+  color: #06121e;
+}
+
+[data-theme="light"] .sup-mode-badge:hover {
+  color: #ffffff;
+}
+
+.expr-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.icon-action-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 3px 5px;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.icon-action-btn:hover {
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+
+.icon-action-btn.delete:hover {
+  color: var(--danger);
+}
+
+/* 自動数式プレビュー（KaTeX）＆種別バッジ */
+.expr-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  padding: 1px 2px;
+}
+
+.expr-katex-preview {
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+
+.expr-type-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+/* 未定義パラメータの「スライダーを追加」プロンプト */
+.missing-params-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.missing-caption {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.add-param-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.add-param-chip:hover {
+  background: var(--accent);
+  color: #06121e;
+}
+
+[data-theme="light"] .add-param-chip:hover {
+  color: #ffffff;
+}
+
+/* 数式エラー表示 */
+.expr-error-text {
+  font-size: 11px;
+  color: var(--danger);
+  padding: 1px 2px;
+}
+
+/* スタイル詳細（色・線種・太さ・凡例ラベル・媒介変数範囲）折りたたみパネル */
+.expr-style-drawer {
+  margin-top: 3px;
+  padding: 7px 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.color-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.swatch-btn {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.swatch-btn.selected {
+  border-color: var(--text-primary);
+  transform: scale(1.14);
+}
+
+.style-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.style-mini-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.mini-select,
+.mini-input {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  font-family: inherit;
+}
+
+.mini-input {
+  flex: 1;
+  min-width: 80px;
+}
+
+.mini-num {
+  width: 58px;
+  font-family: "Consolas", monospace;
+}
+
+/* 定数スライダーカード内部 */
+.slider-controls-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.slider-play-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.play-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--accent);
+  font-size: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.play-btn.playing {
+  background: var(--accent);
+  color: #06121e;
+}
+
+[data-theme="light"] .play-btn.playing {
+  color: #ffffff;
+}
+
+input[type="range"].expr-range {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].expr-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg-surface);
+  cursor: grab;
+}
+
+.slider-bounds-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bound-input {
+  width: 54px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-family: "Consolas", monospace;
+  font-size: 11px;
+  text-align: center;
+}
+
+/* ==========================================================================
+   かんたん数式入力パレット（仮想数学キーパッド）
+   ========================================================================== */
+.math-keypad {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-surface-elevated);
+  padding: 7px 9px 8px;
+}
+
+.keypad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.keypad-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.keypad-tab {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.keypad-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn-close-sm {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 2px 5px;
+}
+
+.keypad-body {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.kp-btn {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 6px 4px;
+  color: var(--text-primary);
+  font-family: "Segoe UI", "Consolas", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.kp-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.kp-btn.span-2 {
+  grid-column: span 2;
+}
+
+.keypad-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.keypad-hint code {
+  background: var(--bg-input);
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--accent);
+  font-family: "Consolas", monospace;
+}
+
+/* ==========================================================================
+   中央：グラフステージ
+   ========================================================================== */
+.graph-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-app);
+}
+
+.graph-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: var(--plot-bg);
+}
+
+#graphCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+#graphCanvas:active {
+  cursor: grabbing;
+}
+
+.hover-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-family: "Consolas", "Segoe UI", monospace;
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  z-index: 20;
+  white-space: nowrap;
+}
+
+.zoom-float {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 15;
+}
+
+.zoom-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.zoom-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.graph-statusbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 14px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.status-coords {
+  font-family: "Consolas", monospace;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   右パネル：タイトル・軸・目盛り間隔・出力設定
+   ========================================================================== */
+.settings-panel {
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.panel-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 13px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.settings-section:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.settings-heading {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.02em;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.form-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.text-input,
+.select-input {
+  width: 100%;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.text-input.mono {
+  font-family: "Consolas", monospace;
+}
+
+.text-input:focus,
+.select-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.quick-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.chip-caption {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.mini-chip {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-family: "Consolas", "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.mini-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.check-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.check-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.check-item input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.export-btn-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+/* ==========================================================================
+   関数電卓の計算結果表示バッジ
+   ========================================================================== */
+.calc-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 2px 2px 0;
+}
+
+.calc-result-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: "Consolas", "Monaco", monospace;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: all;
+  transition: background 0.14s, color 0.14s;
+}
+
+.calc-result-badge:hover {
+  background: var(--accent);
+  color: #06121e;
+}
+
+[data-theme="light"] .calc-result-badge:hover,
+[data-theme="paper"] .calc-result-badge:hover {
+  color: #ffffff;
+}
+
+.calc-eq-sym {
+  opacity: 0.75;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   フル入力パレット（数字・演算子・アルファベット・編集キー）の拡充スタイル
+   ========================================================================== */
+.kp-btn {
+  touch-action: manipulation;
+  min-height: 32px;
+  font-family: "KaTeX_Main", "STIX Two Math", "Cambria Math", "Segoe UI", serif;
+}
+
+.kp-btn.kp-num {
+  background: var(--bg-input);
+  font-family: "KaTeX_Main", "STIX Two Math", "Cambria Math", "Times New Roman", serif;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.kp-btn.kp-math-var {
+  font-family: "KaTeX_Math", "STIX Two Math", "Cambria Math", "Times New Roman", serif;
+  font-style: italic;
+  font-size: 15.5px;
+  font-weight: 400;
+}
+
+.kp-btn.kp-op {
+  background: var(--bg-surface);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.kp-btn.kp-action {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.kp-btn.kp-enter {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06121e;
+  font-weight: 700;
+}
+
+[data-theme="light"] .kp-btn.kp-enter,
+[data-theme="paper"] .kp-btn.kp-enter {
+  color: #ffffff;
+}
+
+.keypad-body.alpha-grid {
+  grid-template-columns: repeat(7, 1fr);
+}
+
+/* ==========================================================================
+   Undo / Redo ボタン ＆ 数式ツールバー3分割レイアウト
+   ========================================================================== */
+.undo-redo-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.btn-undo-redo {
+  padding: 5px 8px;
+}
+
+.btn-undo-redo:disabled {
+  opacity: 0.35;
+  cursor: default;
+  border-color: var(--border-subtle);
+}
+
+.expr-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+
+.expr-tb-left,
+.expr-tb-center,
+.expr-tb-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-tb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.btn-tb-icon:hover:not(:disabled) {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--accent);
+}
+
+.btn-tb-icon:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.tb-text-mobile,
+.mobile-only-flex,
+.settings-mobile-header {
+  display: none;
+}
+
+/* スマホ最適化（860px以下：Desmosスマホ版 縦分割UI ＋ 設定は別タブ画面） */
+@media (max-width: 860px) {
+  html,
+  body {
+    overflow: hidden;
+    height: 100dvh;
+  }
+  .app-shell {
+    height: 100dvh;
+  }
+  .topbar {
+    padding: 6px 10px;
+    gap: 6px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+  .brand-sub,
+  .brand-badge {
+    display: none;
+  }
+  .brand-title {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .topbar-actions {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .topbar-actions .divider-v,
+  .topbar-actions .undo-redo-group,
+  #btnToggleSettings,
+  #btnEqualAspect,
+  #btnResetView,
+  .btn-pc-only,
+  .tb-text-pc {
+    display: none;
+  }
+  .tb-text-mobile {
+    display: inline;
+  }
+  .mobile-only-flex {
+    display: flex;
+  }
+  .topbar .btn {
+    padding: 5px 9px;
+    font-size: 11.5px;
+  }
+
+  /* 縦分割：上段=グラフ / 下段=数式ツールバー＋リスト＋パレット */
+  .workspace,
+  .workspace.settings-collapsed {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .graph-stage {
+    order: 1;
+    flex: 0 0 40dvh;
+    min-height: 180px;
+    width: 100%;
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .graph-statusbar {
+    display: none;
+  }
+  .graph-canvas-wrap {
+    flex: 1;
+    height: auto;
+  }
+
+  /* グラフ右上に設定(🔧)・ズーム(＋・−)ボタンを縦配置 */
+  .zoom-float {
+    top: 10px;
+    right: 10px;
+    bottom: auto;
+    gap: 5px;
+  }
+  .zoom-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+    border-radius: 7px;
+  }
+  #btnZoomHome {
+    display: none;
+  }
+
+  /* 下段：数式リスト＋入力パレット */
+  .expr-sidebar {
+    order: 2;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    width: 100%;
+    border-right: none;
+    border-bottom: none;
+  }
+
+  /* 折りたたみ時：グラフを広く表示してツールバーだけ下端に残す */
+  .workspace.drawer-collapsed .graph-stage {
+    flex: 1;
+  }
+  .workspace.drawer-collapsed .expr-sidebar {
+    flex: 0 0 auto;
+  }
+  .workspace.drawer-collapsed .expr-list,
+  .workspace.drawer-collapsed .math-keypad {
+    display: none !important;
+  }
+  .workspace.drawer-collapsed #btnCollapseDrawer {
+    transform: rotate(180deg);
+  }
+
+  .expr-toolbar {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .expr-toolbar .btn {
+    min-width: 36px;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 16px;
+  }
+  .btn-tb-icon {
+    min-width: 34px;
+    height: 32px;
+    font-size: 18px;
+  }
+
+  .expr-list {
+    padding: 6px;
+    gap: 6px;
+  }
+  .math-editor {
+    min-height: 38px;
+  }
+
+  .math-keypad {
+    padding: 5px 6px 6px;
+  }
+  .keypad-header {
+    margin-bottom: 4px;
+  }
+  .keypad-body {
+    gap: 3px;
+  }
+  .kp-btn {
+    min-height: 34px;
+    padding: 4px 2px;
+    font-size: 12.5px;
+  }
+  .keypad-body.alpha-grid .kp-btn {
+    min-height: 31px;
+    font-size: 12.5px;
+  }
+  .keypad-hint {
+    display: none;
+  }
+
+  /* グラフ・軸・保存設定は別タブ（フル画面オーバーレイ） */
+  .settings-panel,
+  .settings-panel.hidden {
+    display: none !important;
+  }
+  .settings-panel.mobile-settings-open,
+  .settings-panel.hidden.mobile-settings-open {
+    display: flex !important;
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    width: 100%;
+    height: 100dvh;
+    border: none;
+  }
+  .settings-mobile-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--bg-surface-elevated);
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+  .settings-mobile-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+}

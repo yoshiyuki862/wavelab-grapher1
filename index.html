@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="WaveLab" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b101b'/%3E%3Cpath d='M5 20 C 9 7, 13 7, 16 16 C 19 25, 23 25, 27 11' stroke='%2338bdf8' stroke-width='3' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='16' cy='16' r='2.8' fill='%23fbbf24'/%3E%3C/svg%3E" />
+  <title>WaveLab Grapher — インタラクティブ関数グラフ作成・比較ツール</title>
+  <!-- KaTeX (入力した通常数式を自動で美しい数式プレビューに変換・オフライン時もフォールバック動作) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- トップバー -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+            <rect x="2" y="2" width="28" height="28" rx="7" stroke="currentColor" stroke-width="2" opacity="0.35"/>
+            <path d="M5 20 C 9 7, 13 7, 16 16 C 19 25, 23 25, 27 11" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+            <circle cx="16" cy="16" r="2.5" fill="var(--trace-2)"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">WaveLab <span class="brand-badge">GRAPHER</span> <span class="brand-sub">数式グラフ作成・比較ツール</span></h1>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <!-- サンプル読込メニュー -->
+        <div class="dropdown-wrap">
+          <button id="btnSampleMenu" class="btn btn-secondary" title="よく使う関数・比較グラフのサンプルを読み込みます">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M4 5h12M4 10h12M4 15h8" stroke-linecap="round"/>
+            </svg>
+            <span>サンプル例</span>
+          </button>
+          <div id="sampleDropdown" class="dropdown-menu hidden"></div>
+        </div>
+
+        <button id="btnEqualAspect" class="btn btn-ghost" title="縦横の目盛り比率を 1:1 に揃えます（円や図形が歪みません）">
+          <span>1:1 比率</span>
+        </button>
+        <button id="btnResetView" class="btn btn-ghost" title="表示範囲を初期状態（-10 〜 10）に戻します">
+          <span>表示リセット</span>
+        </button>
+
+        <div class="divider-v"></div>
+
+        <!-- エクスポートボタン群 -->
+        <button id="btnExportPng" class="btn btn-accent-outline" title="現在のグラフを高解像度PNG画像として保存します">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="3" width="14" height="14" rx="2"/>
+            <circle cx="7.5" cy="7.5" r="1.3"/>
+            <path d="M3.5 14.5l4-4 3 3 2.5-2.5 3.5 3.5"/>
+          </svg>
+          <span>PNG保存</span>
+        </button>
+        <button id="btnExportSvg" class="btn btn-primary" title="拡大しても劣化しないベクター形式（SVG）で保存します（Word・PowerPoint・LaTeX・Illustrator対応）">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M4 15c3-9 9-9 12 0" stroke-linecap="round"/>
+            <circle cx="4" cy="15" r="1.8"/>
+            <circle cx="16" cy="15" r="1.8"/>
+            <circle cx="10" cy="6" r="1.8"/>
+          </svg>
+          <span>SVG保存</span>
+        </button>
+
+        <div class="divider-v"></div>
+
+        <!-- 元に戻す / やり直す（Undo / Redo） -->
+        <div class="undo-redo-group" role="group" aria-label="履歴操作">
+          <button id="btnUndo" class="btn btn-icon btn-undo-redo" title="元に戻す (Ctrl+Z)" aria-label="元に戻す" disabled>
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 9h9a4 4 0 1 1 0 8h-3"/>
+              <path d="M7.5 5.5L4 9l3.5 3.5"/>
+            </svg>
+          </button>
+          <button id="btnRedo" class="btn btn-icon btn-undo-redo" title="やり直す (Ctrl+Y)" aria-label="やり直す" disabled>
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 9H7a4 4 0 1 0 0 8h3"/>
+              <path d="M12.5 5.5L16 9l-3.5 3.5"/>
+            </svg>
+          </button>
+        </div>
+
+        <button id="btnToggleSettings" class="btn btn-secondary active" title="右側のタイトル・軸・目盛り設定パネルの表示切替">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M3 5h14M3 10h14M3 15h14" stroke-linecap="round"/>
+            <circle cx="7" cy="5" r="2" fill="var(--bg-surface)"/>
+            <circle cx="13" cy="10" r="2" fill="var(--bg-surface)"/>
+            <circle cx="9" cy="15" r="2" fill="var(--bg-surface)"/>
+          </svg>
+          <span>グラフ・軸設定</span>
+        </button>
+
+        <div class="theme-picker-wrap" title="全体のデザインテーマを選択">
+          <span class="theme-picker-icon" aria-hidden="true">🎨</span>
+          <select id="selTheme" class="theme-select" aria-label="デザインテーマ選択">
+            <option value="dark">ダーク（標準）</option>
+            <option value="light">ライト（白背景）</option>
+            <option value="midnight">ミッドナイト（藍）</option>
+            <option value="paper">ペーパー（方眼ノート）</option>
+            <option value="forest">フォレスト（深緑）</option>
+            <option value="sunset">サンセット（暖色）</option>
+          </select>
+        </div>
+      </div>
+    </header>
+
+    <!-- メイン3ペイン：PCは左(数式)/中央(グラフ)/右(設定)、スマホは上(グラフ)/下(数式＋パレット)＆設定は別タブ -->
+    <div id="workspace" class="workspace">
+      <!-- 左パネル（スマホでは下段）：Desmos風 複数数式エディタ -->
+      <aside class="expr-sidebar">
+        <div class="expr-toolbar">
+          <div class="expr-tb-left">
+            <button id="btnAddExpr" class="btn btn-primary btn-sm" title="新しい数式行を追加">
+              <span class="tb-text-pc">＋ 数式を追加</span>
+              <span class="tb-text-mobile">＋</span>
+            </button>
+            <button id="btnAddSlider" class="btn btn-secondary btn-sm btn-pc-only" title="定数スライダー（例: a = 1）を追加します">
+              <span>＋ スライダー</span>
+            </button>
+            <button id="btnToggleKeypad" class="btn btn-ghost btn-sm active" title="かんたん数式入力パレットの表示／非表示">
+              <span class="tb-text-pc">⌨ 入力パレット</span>
+              <span class="tb-text-mobile">⌨</span>
+            </button>
+          </div>
+
+          <div class="expr-tb-center">
+            <button id="btnExprUndo" type="button" class="btn-tb-icon" title="元に戻す (Ctrl+Z)" aria-label="元に戻す" disabled>↶</button>
+            <button id="btnExprRedo" type="button" class="btn-tb-icon" title="やり直す (Ctrl+Y)" aria-label="やり直す" disabled>↷</button>
+          </div>
+
+          <div class="expr-tb-right">
+            <button id="btnMobileToolbarSettings" type="button" class="btn-tb-icon mobile-only-flex" title="グラフ・軸設定タブを開く" aria-label="グラフ・軸設定">⚙</button>
+            <button id="btnCollapseDrawer" type="button" class="btn-tb-icon mobile-only-flex" title="数式欄を折りたたんでグラフを広く表示" aria-label="数式欄折りたたみ">⌄</button>
+          </div>
+        </div>
+
+        <!-- 数式カード一覧 -->
+        <div id="exprList" class="expr-list" aria-label="数式リスト"></div>
+
+        <!-- かんたん数式入力パレット（TeX不要で複雑な式をワンクリック挿入） -->
+        <div id="mathKeypad" class="math-keypad">
+          <div class="keypad-header">
+            <div class="keypad-tabs">
+              <button type="button" class="keypad-tab active" data-kp-tab="basic">123</button>
+              <button type="button" class="keypad-tab" data-kp-tab="funcs">f(x)・微分</button>
+              <button type="button" class="keypad-tab" data-kp-tab="alpha">abc 文字</button>
+              <button type="button" class="keypad-tab" data-kp-tab="adv">応用</button>
+            </div>
+            <button type="button" id="btnCloseKeypad" class="btn-close-sm" title="パレットを閉じる">×</button>
+          </div>
+          <div id="keypadBody" class="keypad-body"></div>
+          <div class="keypad-hint">
+            ヒント: <code>sin x</code>（括弧省略）、<code>sin(ax)</code>（×省略）、<code>^</code> で指数・<code>/</code> で分数表示（<code>→</code>・<code>↓</code>・<code>Space</code> で移動）
+          </div>
+        </div>
+      </aside>
+
+      <!-- 中央：メインインタラクティブグラフ -->
+      <main class="graph-stage">
+        <div class="graph-canvas-wrap" id="canvasWrap">
+          <canvas id="graphCanvas"></canvas>
+
+          <!-- グラフ上のオーバーレイ情報（ホバー座標・特徴点ポップアップ） -->
+          <div id="hoverTooltip" class="hover-tooltip hidden"></div>
+
+          <!-- キャンバス上のクイックズーム・設定コントロール -->
+          <div class="zoom-float">
+            <button type="button" id="btnFloatSettings" class="zoom-btn mobile-only-flex" title="グラフ・軸設定タブを開く">🔧</button>
+            <button type="button" id="btnZoomIn" class="zoom-btn" title="拡大 (ホイール上)">＋</button>
+            <button type="button" id="btnZoomOut" class="zoom-btn" title="縮小 (ホイール下)">−</button>
+            <button type="button" id="btnZoomHome" class="zoom-btn" title="標準範囲へ戻す">⌂</button>
+          </div>
+        </div>
+
+        <div class="graph-statusbar">
+          <div id="featureHint" class="status-left">
+            交点・極値・切片にマウスを近づけると座標がスナップ表示されます（クリックでピン留め可）
+          </div>
+          <div id="cursorCoords" class="status-coords">x: — , y: —</div>
+        </div>
+      </main>
+
+      <!-- 右パネル（スマホでは別タブ／オーバーレイ画面）：タイトル・軸ラベル・表示範囲・目盛り間隔・保存オプション -->
+      <aside id="settingsPanel" class="settings-panel">
+        <div class="settings-mobile-header">
+          <span class="settings-mobile-title">グラフ・軸・保存設定</span>
+          <button type="button" id="btnCloseSettingsTab" class="btn btn-primary btn-sm">✕ 完了して戻る</button>
+        </div>
+        <div class="panel-scroll">
+          <!-- 1. タイトル・軸ラベル・凡例 -->
+          <section class="settings-section">
+            <h2 class="settings-heading">タイトル・軸ラベル</h2>
+            <div class="form-group">
+              <label class="form-label" for="inpGraphTitle">グラフタイトル（任意）</label>
+              <input type="text" id="inpGraphTitle" class="text-input" placeholder="例: 減衰振動波形の比較" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="inpGraphSubtitle">サブタイトル・注記（任意）</label>
+              <input type="text" id="inpGraphSubtitle" class="text-input" placeholder="例: ω = 2π rad/s 固定" />
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="inpXLabel">横軸（X軸）ラベル</label>
+                <input type="text" id="inpXLabel" class="text-input" placeholder="例: x または 時間 t [s]" value="x" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="inpYLabel">縦軸（Y軸）ラベル</label>
+                <input type="text" id="inpYLabel" class="text-input" placeholder="例: y または 電圧 [V]" value="y" />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="selLegendPos">凡例（レジェンド）表示</label>
+                <select id="selLegendPos" class="select-input">
+                  <option value="top-right" selected>右上（グラフ内）</option>
+                  <option value="top-left">左上（グラフ内）</option>
+                  <option value="bottom-right">右下（グラフ内）</option>
+                  <option value="bottom-left">左下（グラフ内）</option>
+                  <option value="none">非表示</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="selFontSize">文字サイズ</label>
+                <select id="selFontSize" class="select-input">
+                  <option value="12">コンパクト (12px)</option>
+                  <option value="13.5" selected>標準 (13.5px)</option>
+                  <option value="16">大きめ・資料用 (16px)</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. X軸の範囲と目盛り間隔 -->
+          <section class="settings-section">
+            <div class="section-title-row">
+              <h2 class="settings-heading">横軸（X軸）の範囲・目盛り</h2>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="inpXMin">X 最小値</label>
+                <input type="text" id="inpXMin" class="text-input mono" value="-10" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="inpXMax">X 最大値</label>
+                <input type="text" id="inpXMax" class="text-input mono" value="10" />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="inpXStep">X 主目盛り間隔</label>
+                <input type="text" id="inpXStep" class="text-input mono" placeholder="空欄=自動 (例: 1, pi/2)" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="selXMinor">X 補助目盛り分割</label>
+                <select id="selXMinor" class="select-input">
+                  <option value="1">なし</option>
+                  <option value="2">2分割</option>
+                  <option value="4">4分割</option>
+                  <option value="5" selected>5分割</option>
+                  <option value="10">10分割</option>
+                </select>
+              </div>
+            </div>
+            <div class="quick-chips">
+              <span class="chip-caption">X目盛りプリセット:</span>
+              <button type="button" class="mini-chip" data-xstep="">自動</button>
+              <button type="button" class="mini-chip" data-xstep="1">1</button>
+              <button type="button" class="mini-chip" data-xstep="0.5">0.5</button>
+              <button type="button" class="mini-chip" data-xstep="pi/2">π/2</button>
+              <button type="button" class="mini-chip" data-xstep="pi">π</button>
+            </div>
+          </section>
+
+          <!-- 3. Y軸の範囲と目盛り間隔 -->
+          <section class="settings-section">
+            <div class="section-title-row">
+              <h2 class="settings-heading">縦軸（Y軸）の範囲・目盛り</h2>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="inpYMin">Y 最小値</label>
+                <input type="text" id="inpYMin" class="text-input mono" value="-6" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="inpYMax">Y 最大値</label>
+                <input type="text" id="inpYMax" class="text-input mono" value="6" />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="inpYStep">Y 主目盛り間隔</label>
+                <input type="text" id="inpYStep" class="text-input mono" placeholder="空欄=自動 (例: 1, 0.5)" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="selYMinor">Y 補助目盛り分割</label>
+                <select id="selYMinor" class="select-input">
+                  <option value="1">なし</option>
+                  <option value="2">2分割</option>
+                  <option value="4">4分割</option>
+                  <option value="5" selected>5分割</option>
+                  <option value="10">10分割</option>
+                </select>
+              </div>
+            </div>
+            <div class="quick-chips">
+              <span class="chip-caption">Y目盛りプリセット:</span>
+              <button type="button" class="mini-chip" data-ystep="">自動</button>
+              <button type="button" class="mini-chip" data-ystep="1">1</button>
+              <button type="button" class="mini-chip" data-ystep="0.5">0.5</button>
+              <button type="button" class="mini-chip" data-ystep="2">2</button>
+              <button type="button" class="mini-chip" data-ystep="pi/2">π/2</button>
+            </div>
+          </section>
+
+          <!-- 4. 軸スタイル・グリッド表示 -->
+          <section class="settings-section">
+            <h2 class="settings-heading">軸デザイン・グリッド</h2>
+            <div class="form-group">
+              <label class="form-label" for="selAxisStyle">軸のスタイル</label>
+              <select id="selAxisStyle" class="select-input">
+                <option value="origin" selected>原点交差軸（Desmos・数学教科書風）</option>
+                <option value="box">外枠ボックス軸（実験レポート・論文風）</option>
+                <option value="both">外枠ボックス ＋ 原点軸線</option>
+              </select>
+            </div>
+            <div class="check-grid">
+              <label class="check-item">
+                <input type="checkbox" id="chkMajorGrid" checked />
+                <span>主目盛りグリッド線</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="chkMinorGrid" checked />
+                <span>補助グリッド線</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="chkTickLabels" checked />
+                <span>目盛り数値ラベル</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="chkFeaturePoints" checked />
+                <span>交点・極値・切片検出</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- 5. 画像保存（PNG / SVG）設定 -->
+          <section class="settings-section">
+            <h2 class="settings-heading">画像保存オプション（PNG / SVG）</h2>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="selExportBg">出力時の配色・背景</label>
+                <select id="selExportBg" class="select-input">
+                  <option value="current">現在の画面テーマのまま</option>
+                  <option value="light" selected>白背景（レポート・印刷推奨）</option>
+                  <option value="transparent">背景透過（スライド重ね用）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="selExportSize">出力画像サイズ</label>
+                <select id="selExportSize" class="select-input">
+                  <option value="screen">現在の画面比率</option>
+                  <option value="1200x800" selected>標準横長 3:2 (1200×800)</option>
+                  <option value="1280x720">ワイド 16:9 (1280×720)</option>
+                  <option value="900x900">正方形 1:1 (900×900)</option>
+                </select>
+              </div>
+            </div>
+            <div class="export-btn-row">
+              <button type="button" id="btnPanelExportPng" class="btn btn-accent-outline full-w">
+                PNG形式で保存
+              </button>
+              <button type="button" id="btnPanelExportSvg" class="btn btn-primary full-w">
+                SVG形式で保存
+              </button>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- サーバー不要(file://直接起動対応)のため通常scriptタグで順次読込 -->
+  <script defer src="js/math-parser.js"></script>
+  <script defer src="js/math-input.js"></script>
+  <script defer src="js/graph-renderer.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
