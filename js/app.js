@@ -292,6 +292,7 @@
     btnExprRedo: document.getElementById("btnExprRedo"),
     btnMobileToolbarSettings: document.getElementById("btnMobileToolbarSettings"),
     btnFloatSettings: document.getElementById("btnFloatSettings"),
+    btnToggleFeatures: document.getElementById("btnToggleFeatures"),
     btnCloseSettingsTab: document.getElementById("btnCloseSettingsTab"),
     btnCollapseDrawer: document.getElementById("btnCollapseDrawer"),
     selTheme: document.getElementById("selTheme"),
@@ -1764,24 +1765,84 @@
         const ry = Math.max(0, Math.min(1, (sc.py0 + sc.ph - my) / sc.ph));
         const f = e.deltaY > 0 ? 1.14 : 0.875;
 
-        // Shift押下時はX軸のみ拡大縮小、Alt押下時はY軸のみ拡大縮小
-        const fx = e.altKey ? 1 : f;
-        const fy = e.shiftKey ? 1 : f;
+        // 軸の上でのホイール操作、または Shift/Alt 押下時はその軸のみ拡大縮小
+        const axisHit = detectAxisHit(sc, mx, my);
+        let fx = e.altKey ? 1 : f;
+        let fy = e.shiftKey ? 1 : f;
+        if (!e.altKey && !e.shiftKey) {
+          if (axisHit === "x") fy = 1;
+          else if (axisHit === "y") fx = 1;
+        }
         zoomAroundRatio(fx, fy, rx, ry);
       },
       { passive: false }
     );
 
-    // iPhone / iPad Safari 用タッチ操作（1本指パン ＆ 2本指ピンチズーム）
+    // 座標が X軸 / Y軸 の近くにあるかを判定（軸ロック拡大縮小用）
+    function detectAxisHit(sc, px, py) {
+      const distXAxis = Math.abs(py - sc.xAxisPy);
+      const distYAxis = Math.abs(px - sc.yAxisPx);
+      const threshold = 32;
+      if (distXAxis <= threshold && distYAxis <= threshold) return "both";
+      if (distXAxis <= threshold) return "x";
+      if (distYAxis <= threshold) return "y";
+      return "both";
+    }
+
+    // iPhone / iPad Safari 用タッチ操作（1本指パン ＆ タップで交点ピン留め ＆ 2本指ピンチズーム）
     let touchMode = null; // "pan" | "pinch" | null
+    let pinchAxis = "both"; // "both" | "x" | "y"
     let touchStartX = 0;
     let touchStartY = 0;
+    let touchMoved = false;
     let touchStartDist = 0;
     let touchStartBounds = null;
     let touchMidRatio = { rx: 0.5, ry: 0.5 };
 
     function getTouchDist(t0, t1) {
       return Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    }
+
+    function togglePinAtScreenPos(mx, my) {
+      const sc = state.lastScene;
+      if (!sc) return;
+      // 特徴点（交点・極値・切片）優先スナップ（指タップ用にやや広め 22px）
+      let best = null;
+      let bestDist = 22;
+      for (let i = 0; i < sc.featurePoints.length; i++) {
+        const fp = sc.featurePoints[i];
+        const d = Math.hypot(fp.px - mx, fp.py - my);
+        if (d < bestDist) {
+          bestDist = d;
+          best = fp;
+        }
+      }
+      // 特徴点が近くになければ陽関数曲線上の点をスナップ
+      if (!best && mx >= sc.px0 && mx <= sc.px0 + sc.pw) {
+        const xVal = sc.unmapX(mx);
+        let bestCurveDist = 18;
+        for (let c = 0; c < sc.explicitCurves.length; c++) {
+          const cv = sc.explicitCurves[c];
+          const cyVal = cv.parsed.evalY(xVal, state.paramEnv, state.userFuncs);
+          if (!Number.isFinite(cyVal)) continue;
+          const cyPx = sc.mapY(cyVal);
+          const dist = Math.abs(cyPx - my);
+          if (dist < bestCurveDist && cyPx >= sc.py0 && cyPx <= sc.py0 + sc.ph) {
+            bestCurveDist = dist;
+            best = { x: xVal, y: cyVal, kind: "", color: cv.item.color };
+          }
+        }
+      }
+      if (!best) return;
+      const existingIdx = state.pinnedPoints.findIndex(function (p) {
+        return Math.abs(p.x - best.x) < 1e-4 && Math.abs(p.y - best.y) < 1e-4;
+      });
+      if (existingIdx !== -1) {
+        state.pinnedPoints.splice(existingIdx, 1);
+      } else {
+        state.pinnedPoints.push({ x: best.x, y: best.y, kind: best.kind || "", color: best.color });
+      }
+      renderGraph();
     }
 
     canvas.addEventListener(
@@ -1798,13 +1859,16 @@
         };
         if (e.touches.length === 1) {
           touchMode = "pan";
+          touchMoved = false;
           touchStartX = e.touches[0].clientX - rect.left;
           touchStartY = e.touches[0].clientY - rect.top;
         } else if (e.touches.length === 2) {
           touchMode = "pinch";
+          touchMoved = true;
           touchStartDist = Math.max(10, getTouchDist(e.touches[0], e.touches[1]));
           const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5 - rect.left;
           const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5 - rect.top;
+          pinchAxis = detectAxisHit(sc, midX, midY);
           touchMidRatio = {
             rx: Math.max(0, Math.min(1, (midX - sc.px0) / sc.pw)),
             ry: Math.max(0, Math.min(1, (sc.py0 + sc.ph - midY) / sc.ph))
@@ -1826,15 +1890,22 @@
         if (touchMode === "pan" && e.touches.length === 1) {
           const mx = e.touches[0].clientX - rect.left;
           const my = e.touches[0].clientY - rect.top;
+          if (Math.hypot(mx - touchStartX, my - touchStartY) > 7) {
+            touchMoved = true;
+          }
+          if (!touchMoved) return;
           const shiftX = (-(mx - touchStartX) / sc.pw) * (b.xMax - b.xMin);
           const shiftY = ((my - touchStartY) / sc.ph) * (b.yMax - b.yMin);
           setBoundsInputs(b.xMin + shiftX, b.xMax + shiftX, b.yMin + shiftY, b.yMax + shiftY);
           renderGraph();
         } else if (touchMode === "pinch" && e.touches.length === 2) {
+          touchMoved = true;
           const dist = Math.max(10, getTouchDist(e.touches[0], e.touches[1]));
           const factor = touchStartDist / dist;
-          const xSpan = (b.xMax - b.xMin) * factor;
-          const ySpan = (b.yMax - b.yMin) * factor;
+          const factorX = pinchAxis === "y" ? 1 : factor;
+          const factorY = pinchAxis === "x" ? 1 : factor;
+          const xSpan = (b.xMax - b.xMin) * factorX;
+          const ySpan = (b.yMax - b.yMin) * factorY;
           if (xSpan < 1e-8 || xSpan > 1e9 || ySpan < 1e-8 || ySpan > 1e9) return;
           const xc = b.xMin + touchMidRatio.rx * (b.xMax - b.xMin);
           const yc = b.yMin + touchMidRatio.ry * (b.yMax - b.yMin);
@@ -1852,6 +1923,9 @@
 
     canvas.addEventListener("touchend", function (e) {
       if (e.touches.length === 0) {
+        if (touchMode === "pan" && !touchMoved) {
+          togglePinAtScreenPos(touchStartX, touchStartY);
+        }
         touchMode = null;
         touchStartBounds = null;
       }
@@ -2039,6 +2113,23 @@
     if (els.btnCloseSettingsTab) {
       els.btnCloseSettingsTab.addEventListener("click", closeMobileSettings);
     }
+
+    // 交点・極値・切片の常時表示 ON/OFF ボタン（右パネルのチェックボックスと同期）
+    function syncFeatureToggleBtn() {
+      if (!els.btnToggleFeatures) return;
+      const on = els.chkFeaturePoints.checked;
+      els.btnToggleFeatures.classList.toggle("active", on);
+      els.btnToggleFeatures.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    if (els.btnToggleFeatures) {
+      els.btnToggleFeatures.addEventListener("click", function () {
+        els.chkFeaturePoints.checked = !els.chkFeaturePoints.checked;
+        syncFeatureToggleBtn();
+        renderGraph();
+      });
+    }
+    els.chkFeaturePoints.addEventListener("change", syncFeatureToggleBtn);
+    syncFeatureToggleBtn();
 
     // スマホ用「数式欄を折りたたんでグラフを広く表示」切替
     if (els.btnCollapseDrawer) {

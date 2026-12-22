@@ -173,6 +173,7 @@
           <!-- キャンバス上のクイックズーム・設定コントロール -->
           <div class="zoom-float">
             <button type="button" id="btnFloatSettings" class="zoom-btn mobile-only-flex" title="グラフ・軸設定タブを開く">🔧</button>
+            <button type="button" id="btnToggleFeatures" class="zoom-btn" title="交点・極値・切片ドットの常時表示 ON/OFF（OFF時もタップで表示できます）" aria-pressed="false">◎</button>
             <button type="button" id="btnZoomIn" class="zoom-btn" title="拡大 (ホイール上)">＋</button>
             <button type="button" id="btnZoomOut" class="zoom-btn" title="縮小 (ホイール下)">−</button>
             <button type="button" id="btnZoomHome" class="zoom-btn" title="標準範囲へ戻す">⌂</button>
@@ -344,8 +345,8 @@
                 <span>目盛り数値ラベル</span>
               </label>
               <label class="check-item">
-                <input type="checkbox" id="chkFeaturePoints" checked />
-                <span>交点・極値・切片検出</span>
+                <input type="checkbox" id="chkFeaturePoints" />
+                <span>交点・極値・切片を常時表示</span>
               </label>
             </div>
           </section>

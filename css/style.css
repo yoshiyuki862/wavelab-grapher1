@@ -521,6 +521,7 @@ body {
 /* 個別の数式カード */
 .expr-card {
   display: flex;
+  flex-shrink: 0;
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: 9px;
@@ -1307,9 +1308,14 @@ input[type="range"].expr-range::-webkit-slider-thumb {
   justify-content: center;
 }
 
-.zoom-btn:hover {
+.zoom-btn:hover,
+.zoom-btn.active {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.zoom-btn.active {
+  background: var(--accent-soft);
 }
 
 .graph-statusbar {

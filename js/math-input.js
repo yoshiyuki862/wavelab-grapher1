@@ -374,6 +374,7 @@
     const proxyInput = document.createElement("textarea");
     proxyInput.className = "math-proxy-input";
     proxyInput.setAttribute("rows", "1");
+    proxyInput.setAttribute("inputmode", "none");
     proxyInput.setAttribute("spellcheck", "false");
     proxyInput.setAttribute("autocomplete", "off");
     proxyInput.setAttribute("autocapitalize", "off");

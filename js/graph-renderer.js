@@ -415,9 +415,8 @@
     }
 
     // 特徴点（切片・極値・複数グラフ間の交点）の検出
-    const featurePoints = settings.showFeatures
-      ? detectFeaturePoints(explicitCurvesForFeatures, xMin, xMax, yMin, yMax, mapX, mapY, paramEnv, userFuncs)
-      : [];
+    // ※常時表示OFF時もクリック／タップで表示できるよう常に検出しておく
+    const featurePoints = detectFeaturePoints(explicitCurvesForFeatures, xMin, xMax, yMin, yMax, mapX, mapY, paramEnv, userFuncs);
 
     return {
       W: W,
@@ -1182,18 +1181,18 @@
 
     // 特徴点ドット＆ピン留め座標バッジ
     const pinnedList = (uiOverlay && uiOverlay.pinnedPoints) || [];
-    if (s.showFeatures) {
-      for (let i = 0; i < scene.featurePoints.length; i++) {
-        const fp = scene.featurePoints[i];
-        const isHovered = uiOverlay && uiOverlay.activeFeature === fp;
-        ctx.beginPath();
-        ctx.fillStyle = isHovered ? pal.featureDotActive : pal.featureDot;
-        ctx.strokeStyle = pal.bg;
-        ctx.lineWidth = 1.6;
-        ctx.arc(fp.px, fp.py, isHovered ? 5.2 : 3.6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
+    for (let i = 0; i < scene.featurePoints.length; i++) {
+      const fp = scene.featurePoints[i];
+      const isHovered = uiOverlay && uiOverlay.activeFeature === fp;
+      // 常時表示がOFFのときは、ホバー中の特徴点のみ表示する
+      if (!s.showFeatures && !isHovered) continue;
+      ctx.beginPath();
+      ctx.fillStyle = isHovered ? pal.featureDotActive : pal.featureDot;
+      ctx.strokeStyle = pal.bg;
+      ctx.lineWidth = 1.6;
+      ctx.arc(fp.px, fp.py, isHovered ? 5.2 : 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // ピン留めされた座標ラベル（PNG/SVG出力にも反映可能）
