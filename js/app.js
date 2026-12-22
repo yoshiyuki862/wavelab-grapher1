@@ -305,6 +305,7 @@
     btnResetView: document.getElementById("btnResetView"),
     btnExportPng: document.getElementById("btnExportPng"),
     btnExportSvg: document.getElementById("btnExportSvg"),
+    btnToggleExpr: document.getElementById("btnToggleExpr"),
     btnToggleSettings: document.getElementById("btnToggleSettings"),
     btnUndo: document.getElementById("btnUndo"),
     btnRedo: document.getElementById("btnRedo"),
@@ -374,6 +375,7 @@
     nextId: 1,
     colorCursor: 0,
     items: [],
+    dataSeries: [],
     cardDomMap: new Map(),
     activeEditor: null,
     activeKeypadTab: "basic",
@@ -1591,6 +1593,7 @@
       height: rect.height,
       settings: settings,
       compiledItems: state.items,
+      dataSeries: state.dataSeries,
       paramEnv: state.paramEnv,
       userFuncs: state.userFuncs,
       theme: getCurrentTheme(),
@@ -1628,6 +1631,7 @@
       height: dim.h,
       settings: readGraphSettings(),
       compiledItems: state.items,
+      dataSeries: state.dataSeries,
       paramEnv: state.paramEnv,
       userFuncs: state.userFuncs,
       theme: bgMode === "transparent" ? getCurrentTheme() : theme,
@@ -2585,6 +2589,15 @@
     els.btnZoomIn.addEventListener("click", function () { zoomAroundRatio(0.8, 0.8, 0.5, 0.5); });
     els.btnZoomOut.addEventListener("click", function () { zoomAroundRatio(1.25, 1.25, 0.5, 0.5); });
 
+    // 左数式欄パネル表示トグル
+    if (els.btnToggleExpr) {
+      els.btnToggleExpr.addEventListener("click", function () {
+        const collapsed = els.workspace.classList.toggle("expr-collapsed");
+        els.btnToggleExpr.classList.toggle("active", !collapsed);
+        setTimeout(renderGraph, 15);
+      });
+    }
+
     // 右設定パネル表示トグル
     els.btnToggleSettings.addEventListener("click", function () {
       const collapsed = els.workspace.classList.toggle("settings-collapsed");
@@ -2641,6 +2654,45 @@
   // =========================================================================
   // 初期化起動
   // =========================================================================
+  // 実験データダイアログ（data-ui.js）から使う公開API
+  window.WaveLabApp = {
+    getDataSeries: function () { return state.dataSeries; },
+    addDataSeries: function (ds) { state.dataSeries.push(ds); renderGraph(); },
+    removeDataSeries: function (id) {
+      state.dataSeries = state.dataSeries.filter(function (d) { return d.id !== id; });
+      renderGraph();
+    },
+    clearDataSeries: function () { state.dataSeries = []; renderGraph(); },
+    redraw: function () { renderGraph(); },
+    setAxisLabels: function (xl, yl) {
+      els.inpXLabel.value = xl;
+      els.inpYLabel.value = yl;
+      renderGraph();
+    },
+    fitViewToData: function () {
+      let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
+      state.dataSeries.forEach(function (ds) {
+        if (!ds.visible) return;
+        for (let i = 0; i < ds.xs.length; i++) {
+          const x = ds.xs[i];
+          const y = ds.ys[i];
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          if (x < xMin) xMin = x;
+          if (x > xMax) xMax = x;
+          if (y < yMin) yMin = y;
+          if (y > yMax) yMax = y;
+        }
+      });
+      if (!Number.isFinite(xMin)) return;
+      const dx = (xMax - xMin) || Math.max(1, Math.abs(xMax));
+      const dy = (yMax - yMin) || Math.max(1, Math.abs(yMax));
+      setBoundsInputs(xMin - dx * 0.08, xMax + dx * 0.08, yMin - dy * 0.1, yMax + dy * 0.1);
+      els.inpXStep.value = "";
+      els.inpYStep.value = "";
+      renderGraph();
+    }
+  };
+
   renderKeypadTab("basic");
   buildSampleMenu();
   bindUIEvents();

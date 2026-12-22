@@ -555,6 +555,19 @@ body {
   grid-template-columns: var(--left-col-w, 380px) 6px minmax(0, 1fr);
 }
 
+.workspace.expr-collapsed {
+  grid-template-columns: minmax(0, 1fr) 6px var(--right-col-w, 316px);
+}
+
+.workspace.expr-collapsed.settings-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace.expr-collapsed .expr-sidebar,
+.workspace.expr-collapsed #leftSplitHandle {
+  display: none;
+}
+
 .workspace.settings-collapsed #rightSplitHandle {
   display: none;
 }
@@ -2100,5 +2113,249 @@ input[type="range"].expr-range::-webkit-slider-thumb {
     font-size: 15px;
     font-weight: 700;
     color: var(--text-primary);
+  }
+}
+
+/* ==========================================================================
+   実験データ読込ダイアログ（散布図・平滑線マーカー・近似曲線）
+   ========================================================================== */
+.data-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.data-modal {
+  width: min(780px, 100%);
+  max-height: 92vh;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.data-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.data-modal-header h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.dm-close {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.data-modal-body {
+  overflow-y: auto;
+  padding: 12px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dm-section h3 {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+.dm-drop {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 9px;
+  padding: 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.dm-drop.dragging {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dm-file-label {
+  margin-left: 6px;
+  cursor: pointer;
+}
+
+.dm-textarea {
+  width: 100%;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 8px;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.dm-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.dm-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.dm-preview {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  margin-bottom: 10px;
+}
+
+.dm-preview table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 11.5px;
+  font-family: "Consolas", monospace;
+}
+
+.dm-preview th,
+.dm-preview td {
+  padding: 4px 9px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dm-preview th {
+  background: var(--bg-surface-elevated);
+  color: var(--accent);
+  font-family: inherit;
+}
+
+.dm-preview-note {
+  padding: 4px 9px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.dm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.dm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dm-ycols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 0;
+}
+
+.dm-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.dm-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 6px 2px;
+}
+
+.dm-series-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dm-series-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-surface-elevated);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dm-series-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dm-color {
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.dm-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.dm-series-opts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+}
+
+.dm-series-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.dm-fit-info {
+  font-size: 11.5px;
+  font-family: "Consolas", "KaTeX_Main", monospace;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+@media (max-width: 860px) {
+  .data-modal-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+  .data-modal {
+    max-height: none;
+    height: 100dvh;
+    border-radius: 0;
   }
 }

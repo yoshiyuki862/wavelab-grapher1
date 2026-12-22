@@ -452,6 +452,96 @@
       }
     }
 
+    // =======================================================================
+    // 実験データ系列（CSV読込）：散布図・平滑線・直線・近似曲線
+    // =======================================================================
+    const dataSeriesList = opts.dataSeries || [];
+    const DT = global.DataTools;
+    for (let di = 0; di < dataSeriesList.length; di++) {
+      const ds = dataSeriesList[di];
+      if (!ds || !ds.visible) continue;
+      const pts = [];
+      for (let i = 0; i < ds.xs.length; i++) {
+        if (Number.isFinite(ds.xs[i]) && Number.isFinite(ds.ys[i])) pts.push({ x: ds.xs[i], y: ds.ys[i] });
+      }
+      if (pts.length === 0) continue;
+      const dsColor = ds.color || "#0ea5e9";
+      const plotType = ds.plotType || "markers";
+      const dsName = ds.name || "データ";
+
+      if ((plotType === "smooth" || plotType === "line") && pts.length >= 2) {
+        const sorted = pts.slice().sort(function (a, b) { return a.x - b.x; });
+        let lx = sorted.map(function (p) { return p.x; });
+        let ly = sorted.map(function (p) { return p.y; });
+        if (plotType === "smooth" && lx.length >= 3 && DT) {
+          if (!ds._smooth || ds._smoothN !== lx.length) {
+            ds._smooth = DT.smoothCurve(lx, ly, 20);
+            ds._smoothN = lx.length;
+          }
+          lx = ds._smooth.xs;
+          ly = ds._smooth.ys;
+        }
+        const seg = [];
+        for (let i = 0; i < lx.length; i++) seg.push([mapX(lx[i]), mapY(ly[i])]);
+        shapes.push({ type: "polylines", segments: [seg], color: dsColor, lineWidth: ds.lineWidth || 2, dash: [] });
+      }
+
+      if (ds.showMarkers !== false) {
+        shapes.push({
+          type: "markers",
+          points: pts.map(function (p) { return [mapX(p.x), mapY(p.y)]; }),
+          color: dsColor,
+          shape: ds.markerShape || "circle",
+          size: ds.markerSize || 5,
+          hollow: !!ds.hollow
+        });
+      }
+      legendEntries.push({
+        label: dsName,
+        color: dsColor,
+        isPoint: plotType === "markers",
+        dash: []
+      });
+
+      if (ds.trend && ds.trend !== "none" && DT) {
+        if (!ds._fit || ds._fitKey !== ds.trend + ":" + pts.length) {
+          ds._fit = DT.fitModel(ds.trend, ds.xs, ds.ys);
+          ds._fitKey = ds.trend + ":" + pts.length;
+        }
+        if (ds._fit && ds._fit.ok) {
+          let fxMin = Infinity;
+          let fxMax = -Infinity;
+          for (let i = 0; i < pts.length; i++) {
+            if (pts[i].x < fxMin) fxMin = pts[i].x;
+            if (pts[i].x > fxMax) fxMax = pts[i].x;
+          }
+          const ext = (fxMax - fxMin) * (ds.trendExtend ? 0.15 : 0);
+          fxMin -= ext;
+          fxMax += ext;
+          const NF = 240;
+          const fseg = [];
+          const fsegs = [];
+          for (let i = 0; i <= NF; i++) {
+            const fx = fxMin + ((fxMax - fxMin) * i) / NF;
+            const fy = ds._fit.predict(fx);
+            if (Number.isFinite(fy)) {
+              fseg.push([mapX(fx), mapY(fy)]);
+            } else if (fseg.length > 1) {
+              fsegs.push(fseg.splice(0));
+            } else {
+              fseg.length = 0;
+            }
+          }
+          if (fseg.length > 1) fsegs.push(fseg);
+          shapes.push({ type: "polylines", segments: fsegs, color: dsColor, lineWidth: 2, dash: [8, 5] });
+          const eqLabel = ds.showEquation === false
+            ? dsName + " 近似"
+            : dsName + " 近似: " + ds._fit.equation + "  R²=" + ds._fit.r2.toFixed(4);
+          legendEntries.push({ label: eqLabel, color: dsColor, dash: [8, 5] });
+        }
+      }
+    }
+
     // 特徴点（切片・極値・複数グラフ間の交点）の検出
     // ※常時表示OFF時もクリック／タップで表示できるよう常に検出しておく
     const featurePoints = detectFeaturePoints(explicitCurvesForFeatures, xMin, xMax, yMin, yMax, mapX, mapY, paramEnv, userFuncs);
@@ -1145,6 +1235,8 @@
         ctx.restore();
       } else if (sh.type === "polylines") {
         drawCanvasPolylines(ctx, sh.segments, sh.color, sh.lineWidth, sh.dash);
+      } else if (sh.type === "markers") {
+        drawMarkersCanvas(ctx, sh, pal.bg);
       } else if (sh.type === "points") {
         for (let k = 0; k < sh.points.length; k++) {
           const pt = sh.points[k];
@@ -1364,6 +1456,98 @@
     if (s.legendPos && s.legendPos !== "none" && scene.legendEntries.length > 0) {
       drawLegendCanvas(ctx, scene, fontStack);
     }
+  }
+
+  /** マーカー形状の幾何（Canvas / SVG 共通） */
+  function markerGeometry(shape, cx, cy, r) {
+    if (shape === "square") {
+      return { poly: [[cx - r, cy - r], [cx + r, cy - r], [cx + r, cy + r], [cx - r, cy + r]] };
+    }
+    if (shape === "diamond") {
+      const d = r * 1.3;
+      return { poly: [[cx, cy - d], [cx + d, cy], [cx, cy + d], [cx - d, cy]] };
+    }
+    if (shape === "triangle") {
+      return { poly: [[cx, cy - r * 1.2], [cx + r * 1.1, cy + r * 0.9], [cx - r * 1.1, cy + r * 0.9]] };
+    }
+    if (shape === "cross") {
+      return { lines: [[cx - r, cy - r, cx + r, cy + r], [cx - r, cy + r, cx + r, cy - r]] };
+    }
+    if (shape === "plus") {
+      return { lines: [[cx - r * 1.2, cy, cx + r * 1.2, cy], [cx, cy - r * 1.2, cx, cy + r * 1.2]] };
+    }
+    return { circle: true };
+  }
+
+  function drawMarkersCanvas(ctx, sh, bgColor) {
+    ctx.save();
+    const r = sh.size;
+    for (let i = 0; i < sh.points.length; i++) {
+      const cx = sh.points[i][0];
+      const cy = sh.points[i][1];
+      const g = markerGeometry(sh.shape, cx, cy, r);
+      ctx.beginPath();
+      if (g.lines) {
+        ctx.strokeStyle = sh.color;
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = "round";
+        for (let k = 0; k < g.lines.length; k++) {
+          ctx.moveTo(g.lines[k][0], g.lines[k][1]);
+          ctx.lineTo(g.lines[k][2], g.lines[k][3]);
+        }
+        ctx.stroke();
+        continue;
+      }
+      if (g.circle) {
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      } else {
+        ctx.moveTo(g.poly[0][0], g.poly[0][1]);
+        for (let k = 1; k < g.poly.length; k++) ctx.lineTo(g.poly[k][0], g.poly[k][1]);
+        ctx.closePath();
+      }
+      if (sh.hollow) {
+        ctx.fillStyle = bgColor;
+        ctx.fill();
+        ctx.strokeStyle = sh.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = sh.color;
+        ctx.fill();
+        ctx.strokeStyle = bgColor;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function markersToSvg(sh, bgColor) {
+    const r = sh.size;
+    const parts = [];
+    for (let i = 0; i < sh.points.length; i++) {
+      const cx = sh.points[i][0];
+      const cy = sh.points[i][1];
+      const g = markerGeometry(sh.shape, cx, cy, r);
+      if (g.lines) {
+        let d = "";
+        for (let k = 0; k < g.lines.length; k++) {
+          d += "M" + g.lines[k][0].toFixed(2) + " " + g.lines[k][1].toFixed(2) + "L" + g.lines[k][2].toFixed(2) + " " + g.lines[k][3].toFixed(2);
+        }
+        parts.push('    <path d="' + d + '" stroke="' + sh.color + '" stroke-width="2.2" stroke-linecap="round" fill="none"/>');
+        continue;
+      }
+      const fill = sh.hollow ? bgColor : sh.color;
+      const stroke = sh.hollow ? sh.color : bgColor;
+      const sw = sh.hollow ? 2 : 1;
+      if (g.circle) {
+        parts.push('    <circle cx="' + cx.toFixed(2) + '" cy="' + cy.toFixed(2) + '" r="' + r + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + sw + '"/>');
+      } else {
+        const pts = g.poly.map(function (p) { return p[0].toFixed(2) + "," + p[1].toFixed(2); }).join(" ");
+        parts.push('    <polygon points="' + pts + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + sw + '"/>');
+      }
+    }
+    return parts.join("\n");
   }
 
   function drawCanvasPolylines(ctx, segments, color, lineWidth, dash) {
@@ -1746,6 +1930,8 @@
             '" fill="none" stroke-linecap="round" stroke-linejoin="round"' + dashAttr + "/>"
           );
         }
+      } else if (sh.type === "markers") {
+        out.push(markersToSvg(sh, pal.bg));
       } else if (sh.type === "points") {
         for (let k = 0; k < sh.points.length; k++) {
           const pt = sh.points[k];
