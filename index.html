@@ -115,6 +115,9 @@
     <div id="workspace" class="workspace">
       <!-- 左パネル（スマホでは下段）：Desmos風 複数数式エディタ -->
       <aside class="expr-sidebar">
+        <div id="mobileSplitHandle" class="mobile-split-handle" title="上下にドラッグしてグラフと数式欄の高さを調整" aria-label="高さ調整ハンドル">
+          <span class="split-handle-bar"></span>
+        </div>
         <div class="expr-toolbar">
           <div class="expr-tb-left">
             <button id="btnAddExpr" class="btn btn-primary btn-sm" title="新しい数式行を追加">
@@ -162,6 +165,9 @@
         </div>
       </aside>
 
+      <!-- PC / iPad用 左カラム幅リサイズハンドル -->
+      <div id="leftSplitHandle" class="col-split-handle" title="左右にドラッグして数式欄の幅を調整" aria-label="数式欄の幅調整"></div>
+
       <!-- 中央：メインインタラクティブグラフ -->
       <main class="graph-stage">
         <div class="graph-canvas-wrap" id="canvasWrap">
@@ -187,6 +193,9 @@
           <div id="cursorCoords" class="status-coords">x: — , y: —</div>
         </div>
       </main>
+
+      <!-- PC / iPad用 右カラム幅リサイズハンドル -->
+      <div id="rightSplitHandle" class="col-split-handle" title="左右にドラッグして設定欄の幅を調整" aria-label="設定欄の幅調整"></div>
 
       <!-- 右パネル（スマホでは別タブ／オーバーレイ画面）：タイトル・軸ラベル・表示範囲・目盛り間隔・保存オプション -->
       <aside id="settingsPanel" class="settings-panel">

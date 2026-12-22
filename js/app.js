@@ -295,6 +295,10 @@
     btnToggleFeatures: document.getElementById("btnToggleFeatures"),
     btnCloseSettingsTab: document.getElementById("btnCloseSettingsTab"),
     btnCollapseDrawer: document.getElementById("btnCollapseDrawer"),
+    mobileSplitHandle: document.getElementById("mobileSplitHandle"),
+    leftSplitHandle: document.getElementById("leftSplitHandle"),
+    rightSplitHandle: document.getElementById("rightSplitHandle"),
+    graphStage: document.querySelector(".graph-stage"),
     selTheme: document.getElementById("selTheme"),
 
     btnAddExpr: document.getElementById("btnAddExpr"),
@@ -2138,6 +2142,128 @@
         setTimeout(renderGraph, 15);
       });
     }
+
+    // スマホ用「グラフ領域と数式欄の境界」上下ドラッグリサイズ
+    if (els.mobileSplitHandle && els.graphStage) {
+      let splitDragging = false;
+      let splitStartY = 0;
+      let splitStartH = 0;
+
+      function applySplitHeight(clientY) {
+        const wsRect = els.workspace.getBoundingClientRect();
+        const minGraphH = 130;
+        const maxGraphH = Math.max(minGraphH, wsRect.height - 130);
+        const nextH = Math.max(minGraphH, Math.min(maxGraphH, splitStartH + (clientY - splitStartY)));
+        els.graphStage.style.flex = "0 0 " + Math.round(nextH) + "px";
+        renderGraph();
+      }
+
+      els.mobileSplitHandle.addEventListener(
+        "touchstart",
+        function (e) {
+          if (e.touches.length !== 1) return;
+          els.workspace.classList.remove("drawer-collapsed");
+          splitDragging = true;
+          splitStartY = e.touches[0].clientY;
+          splitStartH = els.graphStage.getBoundingClientRect().height;
+        },
+        { passive: true }
+      );
+      window.addEventListener(
+        "touchmove",
+        function (e) {
+          if (!splitDragging || e.touches.length !== 1) return;
+          e.preventDefault();
+          applySplitHeight(e.touches[0].clientY);
+        },
+        { passive: false }
+      );
+      window.addEventListener("touchend", function () {
+        splitDragging = false;
+      });
+
+      els.mobileSplitHandle.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+        els.workspace.classList.remove("drawer-collapsed");
+        splitDragging = true;
+        splitStartY = e.clientY;
+        splitStartH = els.graphStage.getBoundingClientRect().height;
+      });
+      window.addEventListener("mousemove", function (e) {
+        if (!splitDragging) return;
+        applySplitHeight(e.clientY);
+      });
+      window.addEventListener("mouseup", function () {
+        splitDragging = false;
+      });
+    }
+
+    // PC / iPad用「左右パネル幅」ドラッグリサイズ
+    function setupColResizer(handleEl, cssVarName, isLeft, minW, maxW) {
+      if (!handleEl) return;
+      let dragging = false;
+      let startX = 0;
+      let startW = isLeft ? 380 : 316;
+
+      function readCurrentWidth() {
+        const val = parseFloat(getComputedStyle(els.workspace).getPropertyValue(cssVarName));
+        return Number.isFinite(val) ? val : (isLeft ? 380 : 316);
+      }
+
+      function updateWidth(clientX) {
+        const delta = clientX - startX;
+        const rawW = isLeft ? startW + delta : startW - delta;
+        const clamped = Math.max(minW, Math.min(maxW, Math.round(rawW)));
+        els.workspace.style.setProperty(cssVarName, clamped + "px");
+        renderGraph();
+      }
+
+      handleEl.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+        dragging = true;
+        startX = e.clientX;
+        startW = readCurrentWidth();
+        handleEl.classList.add("active");
+      });
+      window.addEventListener("mousemove", function (e) {
+        if (!dragging) return;
+        updateWidth(e.clientX);
+      });
+      window.addEventListener("mouseup", function () {
+        if (!dragging) return;
+        dragging = false;
+        handleEl.classList.remove("active");
+      });
+
+      handleEl.addEventListener(
+        "touchstart",
+        function (e) {
+          if (e.touches.length !== 1) return;
+          dragging = true;
+          startX = e.touches[0].clientX;
+          startW = readCurrentWidth();
+          handleEl.classList.add("active");
+        },
+        { passive: true }
+      );
+      window.addEventListener(
+        "touchmove",
+        function (e) {
+          if (!dragging || e.touches.length !== 1) return;
+          e.preventDefault();
+          updateWidth(e.touches[0].clientX);
+        },
+        { passive: false }
+      );
+      window.addEventListener("touchend", function () {
+        if (!dragging) return;
+        dragging = false;
+        handleEl.classList.remove("active");
+      });
+    }
+
+    setupColResizer(els.leftSplitHandle, "--left-col-w", true, 240, 620);
+    setupColResizer(els.rightSplitHandle, "--right-col-w", false, 230, 520);
 
     els.btnAddExpr.addEventListener("click", function () {
       addExpressionRow({ raw: "" }, null, true);
