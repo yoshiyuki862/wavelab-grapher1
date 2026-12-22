@@ -294,6 +294,7 @@
     const shapes = [];
     const legendEntries = [];
     const explicitCurvesForFeatures = [];
+    const integralHandles = [];
 
     for (let idx = 0; idx < items.length; idx++) {
       const item = items[idx];
@@ -388,6 +389,43 @@
           dash: isStrict ? [7, 5] : getDashArray(lineStyle)
         });
         legendEntries.push({ label: legendName, color: color, dash: isStrict ? [7, 5] : getDashArray(lineStyle) });
+      } else if (p.kind === "integral_area") {
+        const bounds = p.evalBounds(paramEnv, userFuncs);
+        const rawA = bounds[0];
+        const rawB = bounds[1];
+        const a = Math.min(rawA, rawB);
+        const b = Math.max(rawA, rawB);
+        if (Number.isFinite(rawA) && Number.isFinite(rawB)) {
+          const handleY = mapY(0);
+          const clampedHandleY = Math.max(py0 + 18, Math.min(py0 + ph - 18, handleY));
+          integralHandles.push(
+            { itemId: item.id, boundSide: "a", val: rawA, px: mapX(rawA), py: clampedHandleY, color: color },
+            { itemId: item.id, boundSide: "b", val: rawB, px: mapX(rawB), py: clampedHandleY, color: color }
+          );
+        }
+        if (Number.isFinite(a) && Number.isFinite(b) && b > a) {
+          const N = 260;
+          const dx = (b - a) / N;
+          const polyPts = [];
+          for (let k = 0; k <= N; k++) {
+            const xv = a + k * dx;
+            const yv = p.evalIntegrand(xv, paramEnv, userFuncs);
+            if (Number.isFinite(yv)) {
+              polyPts.push([mapX(xv), mapY(yv)]);
+            }
+          }
+          if (polyPts.length >= 2) {
+            shapes.push({
+              type: "ineq_y",
+              segments: [polyPts],
+              fillYEdge: mapY(0),
+              color: color,
+              lineWidth: lineWidth,
+              dash: getDashArray(lineStyle)
+            });
+          }
+        }
+        legendEntries.push({ label: legendName, color: color, dash: getDashArray(lineStyle) });
       } else if (p.kind === "points") {
         const pts = p.evalPoints(paramEnv, userFuncs);
         const screenPts = [];
@@ -449,6 +487,7 @@
       legendEntries: legendEntries,
       featurePoints: featurePoints,
       explicitCurves: explicitCurvesForFeatures,
+      integralHandles: integralHandles,
       settings: settings,
       pal: pal,
       baseFs: baseFs,
@@ -1157,12 +1196,13 @@
     }
 
     // 原点交差モード時の軸端ラベル（X軸右端・Y軸上端）
+    const axScale = parseFloat(s.axisLabelScale) || 1;
     if (!scene.isBoxed) {
       ctx.fillStyle = pal.axisLabel;
       if (s.xLabel && s.xLabel.trim()) {
         const xl = s.xLabel.trim();
         const isMathVar = /^[a-zA-Z]$/.test(xl);
-        ctx.font = (isMathVar ? "italic " : "700 ") + Math.round(fs * (isMathVar ? 1.18 : 0.96)) + "px " + (isMathVar ? "'KaTeX_Math', " + mathFontStack : fontStack);
+        ctx.font = (isMathVar ? "italic " : "700 ") + Math.round(fs * (isMathVar ? 1.18 : 0.96) * axScale) + "px " + (isMathVar ? "'KaTeX_Math', " + mathFontStack : fontStack);
         ctx.textAlign = "right";
         ctx.textBaseline = scene.xAxisPy > py0 + 26 ? "bottom" : "top";
         const ly = scene.xAxisPy > py0 + 26 ? scene.xAxisPy - 7 : scene.xAxisPy + 8;
@@ -1171,7 +1211,7 @@
       if (s.yLabel && s.yLabel.trim()) {
         const yl = s.yLabel.trim();
         const isMathVar = /^[a-zA-Z]$/.test(yl);
-        ctx.font = (isMathVar ? "italic " : "700 ") + Math.round(fs * (isMathVar ? 1.18 : 0.96)) + "px " + (isMathVar ? "'KaTeX_Math', " + mathFontStack : fontStack);
+        ctx.font = (isMathVar ? "italic " : "700 ") + Math.round(fs * (isMathVar ? 1.18 : 0.96) * axScale) + "px " + (isMathVar ? "'KaTeX_Math', " + mathFontStack : fontStack);
         ctx.textAlign = scene.yAxisPx < px0 + pw - 80 ? "left" : "right";
         ctx.textBaseline = "top";
         const lx = scene.yAxisPx < px0 + pw - 80 ? scene.yAxisPx + 9 : scene.yAxisPx - 9;
@@ -1210,6 +1250,38 @@
         ctx.stroke();
         const txt = (pp.kind ? pp.kind + " " : "") + "(" + fmtCoord(pp.x) + ", " + fmtCoord(pp.y) + ")";
         drawPinBadgeCanvas(ctx, px, py - 10, txt, pal, fs * 0.85, pp.color);
+      }
+    }
+
+    // 定積分の範囲ドラッグハンドル（x = a, x = b の境界縦線＋つまみ）
+    if (scene.integralHandles && scene.integralHandles.length > 0) {
+      for (let ih = 0; ih < scene.integralHandles.length; ih++) {
+        const hd = scene.integralHandles[ih];
+        if (hd.px < px0 - 10 || hd.px > px0 + pw + 10) continue;
+        ctx.save();
+        ctx.strokeStyle = hd.color;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(hd.px, py0);
+        ctx.lineTo(hd.px, py0 + ph);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.fillStyle = pal.bg;
+        ctx.strokeStyle = hd.color;
+        ctx.lineWidth = 2.4;
+        ctx.arc(hd.px, hd.py, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = hd.color;
+        ctx.font = "700 10px 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(hd.boundSide + "=" + fmtCoord(hd.val), hd.px, hd.py - 10);
+        ctx.restore();
       }
     }
 
@@ -1271,7 +1343,7 @@
       }
 
       ctx.fillStyle = pal.axisLabel;
-      ctx.font = "700 " + Math.round(fs * 0.98) + "px " + fontStack;
+      ctx.font = "700 " + Math.round(fs * 0.98 * axScale) + "px " + fontStack;
       if (s.xLabel && s.xLabel.trim()) {
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
@@ -1359,20 +1431,117 @@
     ctx.restore();
   }
 
+  /**
+   * 凡例文字列から `^` を取り除き、通常部分と上付き指数部分のラン配列に分解する
+   */
+  function parseLegendMathRuns(raw) {
+    let s = String(raw || "").trim();
+    // int(body, a, b) -> ∫[a→b] body dx
+    s = s.replace(/\bint\(([^,()]+(?:\([^()]*\))?),\s*([^,]+),\s*([^)]+)\)/g, "∫[$2→$3] $1 dx");
+    s = s.replace(/\bpi\b/g, "π").replace(/\btheta\b/g, "θ").replace(/-/g, "−");
+
+    const runs = [];
+    let i = 0;
+    let buf = "";
+    while (i < s.length) {
+      if (s[i] === "^") {
+        if (buf) { runs.push({ text: buf, sup: false }); buf = ""; }
+        i++;
+        if (i < s.length && s[i] === "(") {
+          let d = 1, j = i + 1;
+          while (j < s.length && d > 0) {
+            if (s[j] === "(") d++;
+            else if (s[j] === ")") d--;
+            j++;
+          }
+          const inner = d === 0 ? s.slice(i + 1, j - 1) : s.slice(i + 1);
+          if (inner) runs.push({ text: inner, sup: true });
+          i = j;
+        } else {
+          let j = i;
+          if (j < s.length && (s[j] === "−" || s[j] === "+")) j++;
+          while (j < s.length && /[a-zA-Z0-9.]/.test(s[j])) j++;
+          const expTxt = s.slice(i, j);
+          if (expTxt) runs.push({ text: expTxt, sup: true });
+          i = j;
+        }
+      } else {
+        buf += s[i];
+        i++;
+      }
+    }
+    if (buf) runs.push({ text: buf, sup: false });
+    return runs;
+  }
+
+  /**
+   * 凡例テキストを「通常/上付き」かつ「関数ローマン(KaTeX_Main) / 変数イタリック(KaTeX_Math)」のトークンに分解
+   */
+  function tokenizeLegendMathText(text, isSup) {
+    const fnWords = new Set(["sin", "cos", "tan", "sec", "csc", "cot", "asin", "acos", "atan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "ln", "log", "exp", "sqrt", "dx"]);
+    const tokens = [];
+    let i = 0;
+    while (i < text.length) {
+      const ch = text[i];
+      if (/[a-zA-Z]/.test(ch)) {
+        let j = i + 1;
+        while (j < text.length && /[a-zA-Z]/.test(text[j])) j++;
+        const word = text.slice(i, j);
+        if (fnWords.has(word)) {
+          tokens.push({ text: word, sup: isSup, italic: false });
+        } else {
+          // 変数列は1文字ずつイタリック数式フォントで描画
+          for (let k = 0; k < word.length; k++) {
+            tokens.push({ text: word[k], sup: isSup, italic: true });
+          }
+        }
+        i = j;
+      } else {
+        let j = i + 1;
+        while (j < text.length && !/[a-zA-Z]/.test(text[j])) j++;
+        tokens.push({ text: text.slice(i, j), sup: isSup, italic: false });
+        i = j;
+      }
+    }
+    return tokens;
+  }
+
   function drawLegendCanvas(ctx, scene, fontStack) {
     const entries = scene.legendEntries;
-    const fs = Math.round(scene.baseFs * 0.88);
+    const fs = Math.round(scene.baseFs * 0.96);
+    const supFs = Math.round(fs * 0.72);
+    const mainFont = "'KaTeX_Main', 'STIX Two Math', 'Cambria Math', " + fontStack;
+    const mathItalicFont = "'KaTeX_Math', 'STIX Two Math', 'Cambria Math', serif";
     ctx.save();
-    ctx.font = "600 " + fs + "px 'Consolas', " + fontStack;
+
+    const parsedRunsList = entries.map(function (ent) {
+      const rawRuns = parseLegendMathRuns(ent.label);
+      const styled = [];
+      for (let r = 0; r < rawRuns.length; r++) {
+        const sub = tokenizeLegendMathText(rawRuns[r].text, rawRuns[r].sup);
+        for (let s = 0; s < sub.length; s++) styled.push(sub[s]);
+      }
+      return styled;
+    });
+
+    function getRunFont(tok) {
+      const size = tok.sup ? supFs : fs;
+      return tok.italic ? "italic " + size + "px " + mathItalicFont : size + "px " + mainFont;
+    }
 
     let maxTextW = 0;
-    for (let i = 0; i < entries.length; i++) {
-      const w = ctx.measureText(entries[i].label).width;
+    for (let i = 0; i < parsedRunsList.length; i++) {
+      let w = 0;
+      const runs = parsedRunsList[i];
+      for (let r = 0; r < runs.length; r++) {
+        ctx.font = getRunFont(runs[r]);
+        w += ctx.measureText(runs[r].text).width;
+      }
       if (w > maxTextW) maxTextW = w;
     }
 
-    const rowH = fs + 8;
-    const boxW = Math.min(scene.pw - 24, maxTextW + 46);
+    const rowH = fs + 10;
+    const boxW = Math.min(scene.pw - 24, Math.max(100, maxTextW + 46));
     const boxH = entries.length * rowH + 12;
     const margin = 12;
     const pos = scene.settings.legendPos;
@@ -1411,7 +1580,17 @@
       ctx.fillStyle = scene.pal.legendText;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(ent.label, bx + 36, cy + 0.5, boxW - 44);
+      let cx = bx + 36;
+      const maxX = bx + boxW - 8;
+      const runs = parsedRunsList[i];
+      for (let r = 0; r < runs.length; r++) {
+        const tok = runs[r];
+        if (cx >= maxX) break;
+        ctx.font = getRunFont(tok);
+        const yOff = tok.sup ? -fs * 0.34 : 0.5;
+        ctx.fillText(tok.text, cx, cy + yOff, maxX - cx);
+        cx += ctx.measureText(tok.text).width;
+      }
     }
     ctx.restore();
   }
@@ -1692,7 +1871,8 @@
         }
       }
 
-      const lblFs = Math.round(fs * 0.98);
+      const axScale = parseFloat(s.axisLabelScale) || 1;
+      const lblFs = Math.round(fs * 0.98 * axScale);
       if (s.xLabel && s.xLabel.trim()) {
         out.push(
           '  <text x="' + (px0 + pw / 2).toFixed(1) + '" y="' + (H - 7).toFixed(1) +
@@ -1790,10 +1970,29 @@
           '" y2="' + cy.toFixed(1) + '" stroke="' + ent.color + '" stroke-width="2.6"' + dashAttr + "/>"
         );
       }
+      const rawRuns = parseLegendMathRuns(ent.label);
+      const styled = [];
+      for (let r = 0; r < rawRuns.length; r++) {
+        const sub = tokenizeLegendMathText(rawRuns[r].text, rawRuns[r].sup);
+        for (let s = 0; s < sub.length; s++) styled.push(sub[s]);
+      }
+      const supFs = Math.round(fs * 0.72);
+      const tspans = styled.map(function (tok) {
+        const attrs = [];
+        if (tok.sup) {
+          attrs.push('baseline-shift="super"', 'font-size="' + supFs + '"');
+        }
+        if (tok.italic) {
+          attrs.push('font-family="KaTeX_Math, STIX Two Math, Cambria Math, serif"', 'font-style="italic"');
+        }
+        return attrs.length > 0
+          ? "<tspan " + attrs.join(" ") + ">" + escapeXml(tok.text) + "</tspan>"
+          : escapeXml(tok.text);
+      }).join("");
       lines.push(
         '    <text x="' + (bx + 36).toFixed(1) + '" y="' + (cy + fs * 0.35).toFixed(1) +
-        '" fill="' + scene.pal.legendText + '" font-family="Consolas, ' + fontFamily +
-        '" font-size="' + fs + '" font-weight="600">' + escapeXml(ent.label) + "</text>"
+        '" fill="' + scene.pal.legendText + '" font-family="KaTeX_Main, STIX Two Math, Cambria Math, ' + fontFamily +
+        '" font-size="' + fs + '">' + tspans + "</text>"
       );
     }
     lines.push("  </g>");

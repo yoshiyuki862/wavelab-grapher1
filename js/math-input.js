@@ -31,10 +31,29 @@
 
   function reparentItems(items, newParentBlock) {
     for (let i = 0; i < items.length; i++) {
-      if (items[i].type === "sup" || items[i].type === "frac") {
+      const t = items[i].type;
+      if (t === "sup" || t === "frac" || t === "integral") {
         items[i].parentBlock = newParentBlock;
       }
     }
+  }
+
+  function splitTopLevelArgs3(str) {
+    const parts = [];
+    let dP = 0, dB = 0, last = 0;
+    for (let i = 0; i < str.length; i++) {
+      const c = str[i];
+      if (c === "(") dP++;
+      else if (c === ")") dP--;
+      else if (c === "{") dB++;
+      else if (c === "}") dB--;
+      else if (c === "," && dP === 0 && dB === 0) {
+        parts.push(str.slice(last, i).trim());
+        last = i + 1;
+      }
+    }
+    parts.push(str.slice(last).trim());
+    return parts;
   }
 
   function isBreakCharForFrac(ch) {
@@ -106,6 +125,30 @@
 
     while (i < n) {
       const ch = str[i];
+
+      // `int(body, a, b)` をインテグラル記号付きブロックに変換
+      if (str.startsWith("int(", i) && (i === 0 || !/[a-zA-Z0-9_]/.test(str[i - 1]))) {
+        let depth = 1;
+        let j = i + 4;
+        while (j < n && depth > 0) {
+          if (str[j] === "(") depth++;
+          else if (str[j] === ")") depth--;
+          j++;
+        }
+        if (depth === 0) {
+          const inner = str.slice(i + 4, j - 1);
+          const args = splitTopLevelArgs3(inner);
+          if (args.length === 3) {
+            const intNode = { type: "integral", body: null, lower: null, upper: null, parentBlock: block };
+            intNode.body = parseStringToBlock(args[0], intNode, "int-body");
+            intNode.lower = parseStringToBlock(args[1], intNode, "int-lower");
+            intNode.upper = parseStringToBlock(args[2], intNode, "int-upper");
+            block.items.push(intNode);
+            i = j;
+            continue;
+          }
+        }
+      }
 
       if (ch === "^") {
         i++;
@@ -298,6 +341,11 @@
         const nFmt = !nStr ? "" : /^[a-zA-Z0-9.]+$/.test(nStr) ? nStr : "(" + nStr + ")";
         const dFmt = !dStr ? "" : /^[a-zA-Z0-9.]+$/.test(dStr) ? dStr : "(" + dStr + ")";
         out.push(nFmt + "/" + dFmt);
+      } else if (it.type === "integral") {
+        const bStr = serializeBlock(it.body, forClipboard);
+        const lStr = serializeBlock(it.lower, forClipboard);
+        const uStr = serializeBlock(it.upper, forClipboard);
+        out.push("int(" + bStr + ", " + lStr + ", " + uStr + ")");
       }
     }
     return out.join("");
@@ -394,6 +442,9 @@
       if (cursor.block.parentSlot === "sup") return "sup";
       if (cursor.block.parentSlot === "num") return "frac-num";
       if (cursor.block.parentSlot === "den") return "frac-den";
+      if (cursor.block.parentSlot === "int-lower") return "int-lower";
+      if (cursor.block.parentSlot === "int-upper") return "int-upper";
+      if (cursor.block.parentSlot === "int-body") return "int-body";
       return null;
     }
 
@@ -538,6 +589,32 @@
         if (ch === "=" && cursor.block.parentNode) {
           exitAllSubBlocks();
         }
+        // `pi` と入力したら自動で `π` に変換（直前が `p` で、その前が英字でない場合）
+        if (ch === "i" && cursor.offset >= 1) {
+          const prevIt = cursor.block.items[cursor.offset - 1];
+          const prevPrev = cursor.offset >= 2 ? cursor.block.items[cursor.offset - 2] : null;
+          const prevPrevIsAlpha = prevPrev && prevPrev.type === "char" && /[a-zA-Z]/.test(prevPrev.ch);
+          if (prevIt && prevIt.type === "char" && prevIt.ch === "p" && !prevPrevIsAlpha) {
+            cursor.block.items.splice(cursor.offset - 1, 1, { type: "char", ch: "π" });
+            notifyChange();
+            return;
+          }
+        }
+        if (ch === "(" || ch === "{") {
+          const closeCh = ch === "(" ? ")" : "}";
+          cursor.block.items.splice(cursor.offset, 0, { type: "char", ch: ch }, { type: "char", ch: closeCh });
+          cursor.offset++;
+          notifyChange();
+          return;
+        }
+        if (ch === ")" || ch === "}") {
+          const nextIt = cursor.block.items[cursor.offset];
+          if (nextIt && nextIt.type === "char" && nextIt.ch === ch) {
+            cursor.offset++;
+            notifyCursorMove();
+            return;
+          }
+        }
         cursor.block.items.splice(cursor.offset, 0, { type: "char", ch: ch });
         cursor.offset++;
         notifyChange();
@@ -549,7 +626,7 @@
       let lastInserted = null;
       for (let i = 0; i < parsedFrag.items.length; i++) {
         const item = parsedFrag.items[i];
-        if (item.type === "sup" || item.type === "frac") item.parentBlock = cursor.block;
+        if (item.type === "sup" || item.type === "frac" || item.type === "integral") item.parentBlock = cursor.block;
         cursor.block.items.splice(cursor.offset, 0, item);
         cursor.offset++;
         lastInserted = item;
@@ -558,6 +635,8 @@
         cursor = { block: lastInserted.body, offset: 0 };
       } else if (lastInserted && lastInserted.type === "frac" && lastInserted.den.items.length === 0) {
         cursor = { block: lastInserted.den, offset: 0 };
+      } else if (lastInserted && lastInserted.type === "integral" && lastInserted.body.items.length === 0) {
+        cursor = { block: lastInserted.body, offset: 0 };
       } else if (cursorBack && cursorBack > 0) {
         cursor.offset = Math.max(0, cursor.offset - cursorBack);
       }
@@ -577,6 +656,8 @@
           cursor = { block: prev.body, offset: prev.body.items.length };
         } else if (prev.type === "frac") {
           cursor = { block: prev.den, offset: prev.den.items.length };
+        } else if (prev.type === "integral") {
+          cursor = { block: prev.body, offset: prev.body.items.length };
         } else {
           cursor.offset--;
         }
@@ -585,6 +666,10 @@
         const node = cursor.block.parentNode;
         if (node.type === "frac" && cursor.block.parentSlot === "den") {
           cursor = { block: node.num, offset: node.num.items.length };
+        } else if (node.type === "integral" && cursor.block.parentSlot === "int-body") {
+          cursor = { block: node.upper, offset: node.upper.items.length };
+        } else if (node.type === "integral" && cursor.block.parentSlot === "int-upper") {
+          cursor = { block: node.lower, offset: node.lower.items.length };
         } else {
           const parentBlock = node.parentBlock;
           const idx = parentBlock.items.indexOf(node);
@@ -607,6 +692,8 @@
           cursor = { block: next.body, offset: 0 };
         } else if (next.type === "frac") {
           cursor = { block: next.num, offset: 0 };
+        } else if (next.type === "integral") {
+          cursor = { block: next.lower, offset: 0 };
         } else {
           cursor.offset++;
         }
@@ -615,6 +702,12 @@
         const node = cursor.block.parentNode;
         if (node.type === "frac" && cursor.block.parentSlot === "num") {
           cursor = { block: node.den, offset: 0 };
+          notifyCursorMove();
+        } else if (node.type === "integral" && cursor.block.parentSlot === "int-lower") {
+          cursor = { block: node.upper, offset: 0 };
+          notifyCursorMove();
+        } else if (node.type === "integral" && cursor.block.parentSlot === "int-upper") {
+          cursor = { block: node.body, offset: 0 };
           notifyCursorMove();
         } else {
           exitCurrentSubBlock();
@@ -636,6 +729,13 @@
       if (cursor.offset > 0) {
         const prev = cursor.block.items[cursor.offset - 1];
         if (prev.type === "char") {
+          const next = cursor.block.items[cursor.offset];
+          if (next && next.type === "char" && ((prev.ch === "(" && next.ch === ")") || (prev.ch === "{" && next.ch === "}"))) {
+            cursor.block.items.splice(cursor.offset - 1, 2);
+            cursor.offset--;
+            notifyChange();
+            return;
+          }
           cursor.block.items.splice(cursor.offset - 1, 1);
           cursor.offset--;
           notifyChange();
@@ -830,6 +930,71 @@
           fracEl.appendChild(barEl);
           fracEl.appendChild(denEl);
           span.appendChild(fracEl);
+        } else if (it.type === "integral") {
+          const intEl = document.createElement("span");
+          intEl.className = "m-int";
+
+          const symCol = document.createElement("span");
+          symCol.className = "m-int-symcol";
+
+          const upperEl = document.createElement("span");
+          upperEl.className = "m-int-bound" + (isFocused && isBlockAncestorOf(it.upper, cursor.block) ? " active-slot" : "");
+          upperEl.appendChild(renderSlotContent(it.upper, "m-slot-placeholder"));
+          (function (ub) {
+            upperEl.addEventListener("mousedown", function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              allSelected = false;
+              cursor = { block: ub, offset: ub.items.length };
+              focusEditor();
+              notifyCursorMove();
+            });
+          })(it.upper);
+
+          const symEl = document.createElement("span");
+          symEl.className = "m-int-sign";
+          symEl.textContent = "∫";
+
+          const lowerEl = document.createElement("span");
+          lowerEl.className = "m-int-bound" + (isFocused && isBlockAncestorOf(it.lower, cursor.block) ? " active-slot" : "");
+          lowerEl.appendChild(renderSlotContent(it.lower, "m-slot-placeholder"));
+          (function (lb) {
+            lowerEl.addEventListener("mousedown", function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              allSelected = false;
+              cursor = { block: lb, offset: lb.items.length };
+              focusEditor();
+              notifyCursorMove();
+            });
+          })(it.lower);
+
+          symCol.appendChild(upperEl);
+          symCol.appendChild(symEl);
+          symCol.appendChild(lowerEl);
+
+          const bodyEl = document.createElement("span");
+          bodyEl.className = "m-int-body" + (isFocused && isBlockAncestorOf(it.body, cursor.block) ? " active-slot" : "");
+          bodyEl.appendChild(renderSlotContent(it.body, "m-slot-placeholder"));
+          (function (bb) {
+            bodyEl.addEventListener("mousedown", function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              allSelected = false;
+              cursor = { block: bb, offset: bb.items.length };
+              focusEditor();
+              notifyCursorMove();
+            });
+          })(it.body);
+
+          const dxEl = document.createElement("span");
+          dxEl.className = "m-int-dx";
+          dxEl.innerHTML = '<span class="m-char m-var">d</span><span class="m-char m-var">x</span>';
+
+          intEl.appendChild(symCol);
+          intEl.appendChild(bodyEl);
+          intEl.appendChild(dxEl);
+          span.appendChild(intEl);
         }
       }
 

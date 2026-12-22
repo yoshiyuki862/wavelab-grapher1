@@ -78,7 +78,8 @@
       { label: "∛( )", insert: "cbrt()", back: 1, title: "立方根" },
       { label: "| x |", insert: "||", back: 1, title: "絶対値" },
       { label: "d/dx", insert: "d/dx ", cls: "kp-action", title: "分数表示の微分演算子 d/dx" },
-      { label: "df/dx", insert: "df/dx", cls: "kp-action", title: "関数 f(x) の導関数 df/dx" }
+      { label: "df/dx", insert: "df/dx", cls: "kp-action", title: "関数 f(x) の導関数 df/dx" },
+      { label: "∫ int", insert: "int(, 0, 2)", back: 6, cls: "kp-action", title: "定積分 int(式, a, b) の面積と値を計算" }
     ],
     alpha: [
       { label: "a", insert: "a", cls: "kp-math-var" }, { label: "b", insert: "b", cls: "kp-math-var" }, { label: "c", insert: "c", cls: "kp-math-var" }, { label: "d", insert: "d", cls: "kp-math-var" }, { label: "e", insert: "e", cls: "kp-math-var" }, { label: "f", insert: "f", cls: "kp-math-var" }, { label: "g", insert: "g", cls: "kp-math-var" },
@@ -325,6 +326,7 @@
     inpYLabel: document.getElementById("inpYLabel"),
     selLegendPos: document.getElementById("selLegendPos"),
     selFontSize: document.getElementById("selFontSize"),
+    selAxisLabelScale: document.getElementById("selAxisLabelScale"),
 
     inpXMin: document.getElementById("inpXMin"),
     inpXMax: document.getElementById("inpXMax"),
@@ -794,6 +796,50 @@
     rightTags.style.alignItems = "center";
     rightTags.style.gap = "5px";
 
+    const quickCalcActions = document.createElement("div");
+    quickCalcActions.className = "quick-calc-actions hidden";
+
+    const btnQuickDiff = document.createElement("button");
+    btnQuickDiff.type = "button";
+    btnQuickDiff.className = "quick-calc-btn";
+    btnQuickDiff.textContent = "d/dx";
+    btnQuickDiff.title = "この関数を微分したグラフをすぐ下の行に追加します";
+    btnQuickDiff.addEventListener("click", function () {
+      const p = item.parsed;
+      if (!p) return;
+      let exprStr = "";
+      if (p.kind === "func_def") {
+        exprStr = "d" + p.fnName + "/d" + p.argName;
+      } else {
+        let body = item.raw.trim();
+        if (/^y\s*=/.test(body)) body = body.replace(/^y\s*=/, "").trim();
+        exprStr = "d/dx(" + body + ")";
+      }
+      addExpressionRow({ raw: exprStr, lineStyle: "dashed" }, item.id, false);
+    });
+
+    const btnQuickInt = document.createElement("button");
+    btnQuickInt.type = "button";
+    btnQuickInt.className = "quick-calc-btn";
+    btnQuickInt.textContent = "∫";
+    btnQuickInt.title = "この関数の定積分（面積塗りつぶし＋値）をすぐ下の行に追加します";
+    btnQuickInt.addEventListener("click", function () {
+      const p = item.parsed;
+      if (!p) return;
+      let targetExpr = "";
+      if (p.kind === "func_def") {
+        targetExpr = p.fnName + "(" + p.argName + ")";
+      } else {
+        let body = item.raw.trim();
+        if (/^y\s*=/.test(body)) body = body.replace(/^y\s*=/, "").trim();
+        targetExpr = body;
+      }
+      addExpressionRow({ raw: "int(" + targetExpr + ", 0, 2)", color: item.color }, item.id, false);
+    });
+
+    quickCalcActions.appendChild(btnQuickDiff);
+    quickCalcActions.appendChild(btnQuickInt);
+
     const supModeBadge = document.createElement("button");
     supModeBadge.type = "button";
     supModeBadge.className = "sup-mode-badge hidden";
@@ -803,6 +849,7 @@
     const typeTag = document.createElement("span");
     typeTag.className = "expr-type-tag hidden";
 
+    rightTags.appendChild(quickCalcActions);
     rightTags.appendChild(supModeBadge);
     rightTags.appendChild(typeTag);
 
@@ -826,6 +873,15 @@
           supModeBadge.classList.remove("hidden");
         } else if (mode === "frac-den") {
           supModeBadge.textContent = "分母入力 [→ で戻る]";
+          supModeBadge.classList.remove("hidden");
+        } else if (mode === "int-lower") {
+          supModeBadge.textContent = "積分の下端 [→ で上端]";
+          supModeBadge.classList.remove("hidden");
+        } else if (mode === "int-upper") {
+          supModeBadge.textContent = "積分の上端 [→ で式]";
+          supModeBadge.classList.remove("hidden");
+        } else if (mode === "int-body") {
+          supModeBadge.textContent = "被積分関数 [→ で戻る]";
           supModeBadge.classList.remove("hidden");
         } else {
           supModeBadge.classList.add("hidden");
@@ -999,13 +1055,35 @@
       sw.style.background = col;
       sw.addEventListener("click", function () {
         item.color = col;
-        Array.from(swatchRow.children).forEach(function (b) { b.classList.remove("selected"); });
+        colorPicker.value = col;
+        Array.from(swatchRow.querySelectorAll(".swatch-btn")).forEach(function (b) { b.classList.remove("selected"); });
         sw.classList.add("selected");
         updateCardStatusUI(item);
         renderGraph();
+        pushHistory(true);
       });
       swatchRow.appendChild(sw);
     });
+
+    const pickerWrap = document.createElement("label");
+    pickerWrap.className = "color-picker-wrap";
+    pickerWrap.title = "好きな色を自由に選択";
+    pickerWrap.textContent = "自由色:";
+    const colorPicker = document.createElement("input");
+    colorPicker.type = "color";
+    colorPicker.className = "color-picker-input";
+    colorPicker.value = item.color;
+    colorPicker.addEventListener("input", function () {
+      item.color = colorPicker.value;
+      Array.from(swatchRow.querySelectorAll(".swatch-btn")).forEach(function (b) { b.classList.remove("selected"); });
+      updateCardStatusUI(item);
+      renderGraph();
+    });
+    colorPicker.addEventListener("change", function () {
+      pushHistory(true);
+    });
+    pickerWrap.appendChild(colorPicker);
+    swatchRow.appendChild(pickerWrap);
 
     const lineRow = document.createElement("div");
     lineRow.className = "style-row";
@@ -1140,6 +1218,7 @@
       editor: editor,
       katexBox: katexBox,
       typeTag: typeTag,
+      quickCalcActions: quickCalcActions,
       calcResultRow: calcResultRow,
       calcResultBadge: calcResultBadge,
       errorEl: errorEl,
@@ -1276,6 +1355,10 @@
       dom.sliderBox.classList.add("hidden");
       return;
     }
+
+    // 関数定義または陽関数ならワンクリック「d/dx」「∫」ボタンを表示
+    const showCalcButtons = (p.kind === "func_def" || (p.kind === "explicit_y" && !p.isConstExpr));
+    dom.quickCalcActions.classList.toggle("hidden", !showCalcButtons);
 
     // 種別バッジ
     if (p.typeLabel) {
@@ -1449,6 +1532,7 @@
       yLabel: els.inpYLabel.value,
       legendPos: els.selLegendPos.value,
       fontSize: parseFloat(els.selFontSize.value) || 13.5,
+      axisLabelScale: els.selAxisLabelScale ? parseFloat(els.selAxisLabelScale.value) || 1 : 1,
 
       xMin: xMin !== null ? xMin : -10,
       xMax: xMax !== null ? xMax : 10,
@@ -1610,13 +1694,71 @@
   function bindCanvasInteractions() {
     const canvas = els.graphCanvas;
 
+    let activeIntegralDrag = null; // { itemId, boundSide: "a" | "b" }
+
+    function findHitIntegralHandle(sc, mx, my) {
+      if (!sc || !sc.integralHandles) return null;
+      let best = null;
+      let bestD = 20;
+      for (let i = 0; i < sc.integralHandles.length; i++) {
+        const hd = sc.integralHandles[i];
+        const d = Math.hypot(hd.px - mx, hd.py - my);
+        if (d < bestD) {
+          bestD = d;
+          best = hd;
+        }
+      }
+      return best;
+    }
+
+    function updateIntegralBoundFromDrag(dragInfo, newVal) {
+      const item = state.items.find(function (it) { return it.id === dragInfo.itemId; });
+      if (!item) return;
+      const m = /^\s*int\s*\((.+)\)\s*$/.exec(item.raw.trim());
+      if (!m) return;
+      // トップレベルカンマで3分割
+      const inner = m[1];
+      const parts = [];
+      let dP = 0, dB = 0, last = 0;
+      for (let i = 0; i < inner.length; i++) {
+        const c = inner[i];
+        if (c === "(") dP++;
+        else if (c === ")") dP--;
+        else if (c === "{") dB++;
+        else if (c === "}") dB--;
+        else if (c === "," && dP === 0 && dB === 0) {
+          parts.push(inner.slice(last, i).trim());
+          last = i + 1;
+        }
+      }
+      parts.push(inner.slice(last).trim());
+      if (parts.length !== 3) return;
+
+      const rounded = Number((Math.round(newVal * 20) / 20).toFixed(2));
+      if (dragInfo.boundSide === "a") parts[1] = String(rounded);
+      else parts[2] = String(rounded);
+
+      item.raw = "int(" + parts[0] + ", " + parts[1] + ", " + parts[2] + ")";
+      const dom = state.cardDomMap.get(item.id);
+      if (dom && dom.editor) dom.editor.setValue(item.raw);
+      compileAllAndRender();
+    }
+
     canvas.addEventListener("mousedown", function (e) {
       if (e.button !== 0 || !state.lastScene) return;
       const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hitHandle = findHitIntegralHandle(state.lastScene, mx, my);
+      if (hitHandle) {
+        activeIntegralDrag = { itemId: hitHandle.itemId, boundSide: hitHandle.boundSide };
+        state.dragMoved = true;
+        return;
+      }
       state.isDragging = true;
       state.dragMoved = false;
-      state.dragStartX = e.clientX - rect.left;
-      state.dragStartY = e.clientY - rect.top;
+      state.dragStartX = mx;
+      state.dragStartY = my;
       state.dragStartBounds = {
         xMin: state.lastScene.xMin,
         xMax: state.lastScene.xMax,
@@ -1626,6 +1768,10 @@
     });
 
     window.addEventListener("mouseup", function () {
+      if (activeIntegralDrag) {
+        activeIntegralDrag = null;
+        pushHistory(true);
+      }
       state.isDragging = false;
     });
 
@@ -1657,6 +1803,12 @@
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
+
+      // 積分範囲つまみのドラッグ
+      if (activeIntegralDrag) {
+        updateIntegralBoundFromDrag(activeIntegralDrag, sc.unmapX(mx));
+        return;
+      }
 
       // ドラッグによるパン移動
       if (state.isDragging && state.dragStartBounds) {
@@ -1862,10 +2014,19 @@
           yMax: sc.yMax
         };
         if (e.touches.length === 1) {
+          const tx = e.touches[0].clientX - rect.left;
+          const ty = e.touches[0].clientY - rect.top;
+          const hitHandle = findHitIntegralHandle(sc, tx, ty);
+          if (hitHandle) {
+            activeIntegralDrag = { itemId: hitHandle.itemId, boundSide: hitHandle.boundSide };
+            touchMode = "integral";
+            touchMoved = true;
+            return;
+          }
           touchMode = "pan";
           touchMoved = false;
-          touchStartX = e.touches[0].clientX - rect.left;
-          touchStartY = e.touches[0].clientY - rect.top;
+          touchStartX = tx;
+          touchStartY = ty;
         } else if (e.touches.length === 2) {
           touchMode = "pinch";
           touchMoved = true;
@@ -1891,6 +2052,11 @@
         const rect = canvas.getBoundingClientRect();
         const b = touchStartBounds;
 
+        if (touchMode === "integral" && activeIntegralDrag && e.touches.length === 1) {
+          const mx = e.touches[0].clientX - rect.left;
+          updateIntegralBoundFromDrag(activeIntegralDrag, sc.unmapX(mx));
+          return;
+        }
         if (touchMode === "pan" && e.touches.length === 1) {
           const mx = e.touches[0].clientX - rect.left;
           const my = e.touches[0].clientY - rect.top;
@@ -1927,7 +2093,10 @@
 
     canvas.addEventListener("touchend", function (e) {
       if (e.touches.length === 0) {
-        if (touchMode === "pan" && !touchMoved) {
+        if (touchMode === "integral" && activeIntegralDrag) {
+          activeIntegralDrag = null;
+          pushHistory(true);
+        } else if (touchMode === "pan" && !touchMoved) {
           togglePinAtScreenPos(touchStartX, touchStartY);
         }
         touchMode = null;
@@ -2341,7 +2510,7 @@
     });
 
     const liveSelectsAndChecks = [
-      els.selLegendPos, els.selFontSize, els.selXMinor, els.selYMinor,
+      els.selLegendPos, els.selFontSize, els.selAxisLabelScale, els.selXMinor, els.selYMinor,
       els.selAxisStyle, els.chkMajorGrid, els.chkMinorGrid, els.chkTickLabels, els.chkFeaturePoints
     ];
     liveSelectsAndChecks.forEach(function (el) {

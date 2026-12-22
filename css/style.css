@@ -845,6 +845,62 @@ body {
   opacity: 0.85;
 }
 
+/* インテグラル記号付き定積分ブロック（∫_a^b body dx） */
+.m-int {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 3px;
+  gap: 3px;
+}
+
+.m-int-symcol {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.95;
+}
+
+.m-int-sign {
+  font-family: "KaTeX_Size1", "KaTeX_Main", "Cambria Math", serif;
+  font-size: 1.38em;
+  line-height: 0.95;
+  color: var(--accent);
+  user-select: none;
+}
+
+.m-int-bound {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  font-size: 0.68em;
+  min-width: 12px;
+  padding: 0 2px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+}
+
+.m-int-bound.active-slot,
+.m-int-body.active-slot {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.m-int-body {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 1px 3px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+}
+
+.m-int-dx {
+  display: inline-flex;
+  align-items: baseline;
+  margin-left: 2px;
+  opacity: 0.9;
+}
+
 /* 肩の上の指数ボックス（`^` は表示せず右上へ小さく配置） */
 .m-sup {
   display: inline-flex;
@@ -1044,6 +1100,49 @@ body {
 .swatch-btn.selected {
   border-color: var(--text-primary);
   transform: scale(1.14);
+}
+
+.color-picker-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.color-picker-input {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.quick-calc-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.quick-calc-btn {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: "KaTeX_Main", "Segoe UI", serif;
+}
+
+.quick-calc-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .style-row {

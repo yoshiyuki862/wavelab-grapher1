@@ -163,7 +163,7 @@
   const MULTI_CHAR_KEYWORDS = Array.from(
     new Set(
       Object.keys(BUILTIN_FUNCS)
-        .concat(["diff", "deriv"])
+        .concat(["diff", "deriv", "int", "integral"])
         .concat(GREEK_WORDS)
     )
   )
@@ -384,6 +384,8 @@
         Object.prototype.hasOwnProperty.call(BUILTIN_FUNCS, name) ||
         name === "diff" ||
         name === "deriv" ||
+        name === "int" ||
+        name === "integral" ||
         (knownFuncsSet && knownFuncsSet.has(name))
       );
     }
@@ -738,6 +740,12 @@
             const diffVar = varNode && varNode.kind === "var" ? varNode.name : "x";
             return { kind: "diff", expr: args[0], diffVar: diffVar };
           }
+          if (name === "int" || name === "integral") {
+            if (args.length !== 3) {
+              throw new Error("int(式, 下端a, 上端b) の形式で入力してください（例: int(sin x, 0, pi)）。");
+            }
+            return { kind: "integral", expr: args[0], aAst: args[1], bAst: args[2], intVar: "x" };
+          }
           return { kind: "call", name: name, args: args, omittedParens: false };
         }
 
@@ -841,6 +849,11 @@
       case "diff":
         collectFreeVars(node.expr, boundSet, outSet);
         return;
+      case "integral":
+        collectFreeVars(node.expr, new Set([node.intVar || "x"]), outSet);
+        collectFreeVars(node.aAst, boundSet, outSet);
+        collectFreeVars(node.bAst, boundSet, outSet);
+        return;
       case "piecewise":
         for (let i = 0; i < node.branches.length; i++) {
           collectFreeVars(node.branches[i].cond, boundSet, outSet);
@@ -921,6 +934,25 @@
         const fp = evalAst(node.expr, vPlus, userFuncs, (depth || 0) + 1);
         const fm = evalAst(node.expr, vMinus, userFuncs, (depth || 0) + 1);
         return (fp - fm) / (2 * h);
+      }
+      case "integral": {
+        const a = evalAst(node.aAst, vars, userFuncs, depth);
+        const b = evalAst(node.bAst, vars, userFuncs, depth);
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+        if (Math.abs(b - a) < 1e-12) return 0;
+        const N = 120; // 合成シンプソン則 (偶数分割)
+        const h = (b - a) / N;
+        const vName = node.intVar || "x";
+        const env = Object.assign({}, vars);
+        let sum = 0;
+        for (let i = 0; i <= N; i++) {
+          env[vName] = a + i * h;
+          const fx = evalAst(node.expr, env, userFuncs, (depth || 0) + 1);
+          if (!Number.isFinite(fx)) return NaN;
+          const w = i === 0 || i === N ? 1 : i % 2 === 1 ? 4 : 2;
+          sum += w * fx;
+        }
+        return (h / 3) * sum;
       }
       case "piecewise": {
         for (let i = 0; i < node.branches.length; i++) {
@@ -1075,6 +1107,8 @@
           return "\\frac{d" + formatVarLatex(node.fnDisplayName) + "}{d" + formatVarLatex(node.diffVar) + "}";
         }
         return "\\frac{d}{d" + formatVarLatex(node.diffVar) + "}\\left(" + astToLatex(unwrapParen(node.expr)) + "\\right)";
+      case "integral":
+        return "\\int_{" + astToLatex(node.aAst) + "}^{" + astToLatex(node.bAst) + "} " + astToLatex(node.expr) + "\\,dx";
       case "piecewise": {
         const items = node.branches.map(function (b) {
           if (b.val.kind === "num" && b.val.value === 1 && node.branches.length === 1 && !node.defaultExpr) {
@@ -1427,12 +1461,37 @@
       };
     }
 
-    // 3) 等号なしの単体数式（例: `sin x`, `sin(ax)`, `e^(-ax) cos wx`, `2+3*5`）
+    // 3) 等号なしの単体数式（例: `sin x`, `sin(ax)`, `e^(-ax) cos wx`, `2+3*5`, `int(sin x, 0, pi)`）
     const ast = parseExpressionTokens(tokenize(norm, lexOpts), knownFuncsSet);
     const vars = new Set();
     collectFreeVars(ast, new Set(), vars);
     const usesCoord = Array.from(vars).some(function (v) { return RESERVED_COORDS.has(v); });
     const freeParams = Array.from(vars).filter(function (v) { return !RESERVED_COORDS.has(v); });
+
+    // 単体で `int(式, a, b)` の形なら、グラフ上で区間 [a, b] の面積塗りつぶし可視化を行う
+    if (ast.kind === "integral") {
+      return {
+        kind: "integral_area",
+        typeLabel: "定積分 (面積)",
+        isConstExpr: true,
+        ast: ast,
+        latex: astToLatex(ast),
+        freeParams: freeParams,
+        evalBounds: function (paramEnv, userFuncs) {
+          return [
+            evalAst(ast.aAst, paramEnv, userFuncs, 0),
+            evalAst(ast.bAst, paramEnv, userFuncs, 0)
+          ];
+        },
+        evalIntegrand: function (xVal, paramEnv, userFuncs) {
+          const env = Object.assign({}, paramEnv, { x: xVal, t: xVal });
+          return evalAst(ast.expr, env, userFuncs, 0);
+        },
+        evalConst: function (paramEnv, userFuncs) {
+          return evalAst(ast, paramEnv, userFuncs, 0);
+        }
+      };
+    }
 
     return {
       kind: "explicit_y",
