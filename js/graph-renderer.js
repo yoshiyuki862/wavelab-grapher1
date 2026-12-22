@@ -187,19 +187,19 @@
     const isBoxed = axisStyle === "box" || axisStyle === "both";
     const showOriginAxes = axisStyle === "origin" || axisStyle === "both";
 
-    // 余白の動的計算
-    let padTop = 20;
-    if (hasTitle) padTop += baseFs * 1.6 + 6;
+    // 余白の動的計算（原点軸モード時は四隅の余白を最小限にして領域いっぱいまで描画）
+    let padTop = isBoxed ? 12 : 4;
+    if (hasTitle) padTop += baseFs * 1.55 + 6;
     if (hasSub) padTop += baseFs * 1.1 + 4;
 
     const hasXLabel = !!(settings.xLabel && settings.xLabel.trim());
     const hasYLabel = !!(settings.yLabel && settings.yLabel.trim());
 
-    let padLeft = isBoxed ? 62 : 26;
-    if (isBoxed && hasYLabel) padLeft += baseFs * 1.4;
-    let padBottom = isBoxed ? 44 : 26;
-    if (isBoxed && hasXLabel) padBottom += baseFs * 1.3;
-    const padRight = 24;
+    let padLeft = isBoxed ? 52 : 4;
+    if (isBoxed && hasYLabel) padLeft += baseFs * 1.35;
+    let padBottom = isBoxed ? 36 : 4;
+    if (isBoxed && hasXLabel) padBottom += baseFs * 1.25;
+    const padRight = isBoxed ? 12 : 4;
 
     const px0 = padLeft;
     const py0 = padTop;

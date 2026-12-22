@@ -1783,15 +1783,18 @@ input[type="range"].expr-range::-webkit-slider-thumb {
     background: var(--border-strong);
   }
 
-  /* 折りたたみ時：グラフを広く表示してツールバーだけ下端に残す */
+  /* 折りたたみ時：グラフを画面全体に広げてツールバーだけ下端に残す */
   .workspace.drawer-collapsed .graph-stage {
-    flex: 1;
+    flex: 1 1 auto !important;
+    height: auto !important;
+    border-bottom: none;
   }
   .workspace.drawer-collapsed .expr-sidebar {
-    flex: 0 0 auto;
+    flex: 0 0 auto !important;
   }
   .workspace.drawer-collapsed .expr-list,
-  .workspace.drawer-collapsed .math-keypad {
+  .workspace.drawer-collapsed .math-keypad,
+  .workspace.drawer-collapsed .mobile-split-handle {
     display: none !important;
   }
   .workspace.drawer-collapsed #btnCollapseDrawer {
