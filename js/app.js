@@ -2181,23 +2181,84 @@
   }
 
   function buildSampleMenu() {
+    const categories = (window.SampleCatalog && window.SampleCatalog.categories) || [];
     els.sampleDropdown.innerHTML = "";
-    SAMPLES.forEach(function (smp) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "sample-item";
-      btn.innerHTML =
-        '<span class="sample-item-title">' +
-        smp.title +
-        '</span><span class="sample-item-desc">' +
-        smp.desc +
-        "</span>";
-      btn.addEventListener("click", function () {
-        loadSample(smp);
-        els.sampleDropdown.classList.add("hidden");
+
+    const searchBox = document.createElement("div");
+    searchBox.className = "sample-search-box";
+    const searchInp = document.createElement("input");
+    searchInp.type = "text";
+    searchInp.className = "sample-search-input";
+    searchInp.placeholder = "サンプルを検索（例: フーリエ, RLC, テイラー）";
+    searchInp.addEventListener("click", function (e) { e.stopPropagation(); });
+    searchBox.appendChild(searchInp);
+    els.sampleDropdown.appendChild(searchBox);
+
+    const listWrap = document.createElement("div");
+    els.sampleDropdown.appendChild(listWrap);
+
+    function renderList(filterText) {
+      listWrap.innerHTML = "";
+      const q = (filterText || "").trim().toLowerCase();
+
+      categories.forEach(function (cat, catIdx) {
+        const matchedSamples = q
+          ? cat.samples.filter(function (s) {
+              return (
+                s.title.toLowerCase().indexOf(q) !== -1 ||
+                (s.desc && s.desc.toLowerCase().indexOf(q) !== -1) ||
+                cat.name.toLowerCase().indexOf(q) !== -1
+              );
+            })
+          : cat.samples;
+
+        if (matchedSamples.length === 0) return;
+
+        const grp = document.createElement("div");
+        grp.className = "sample-cat-group";
+
+        const catBtn = document.createElement("button");
+        catBtn.type = "button";
+        catBtn.className = "sample-cat-btn";
+        catBtn.innerHTML =
+          "<span>" + cat.name + '</span><span class="sample-cat-count">' + matchedSamples.length + "件</span>";
+
+        const subList = document.createElement("div");
+        subList.className = "sample-cat-list" + (!q && catIdx > 0 ? " hidden" : "");
+
+        catBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          subList.classList.toggle("hidden");
+        });
+
+        matchedSamples.forEach(function (smp) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "sample-item";
+          btn.innerHTML =
+            '<span class="sample-item-title">' +
+            smp.title +
+            '</span><span class="sample-item-desc">' +
+            (smp.desc || "") +
+            "</span>";
+          btn.addEventListener("click", function () {
+            loadSample(smp);
+            els.sampleDropdown.classList.add("hidden");
+          });
+          subList.appendChild(btn);
+        });
+
+        grp.appendChild(catBtn);
+        grp.appendChild(subList);
+        listWrap.appendChild(grp);
       });
-      els.sampleDropdown.appendChild(btn);
+    }
+
+    searchInp.addEventListener("input", function () {
+      renderList(searchInp.value);
     });
+
+    renderList("");
   }
 
   function loadSample(smp) {
