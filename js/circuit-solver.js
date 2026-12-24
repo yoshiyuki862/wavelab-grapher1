@@ -1,17 +1,16 @@
 /* ==========================================================================
    WaveLab Circuit — circuit-solver.js
    修正節点解析法 (MNA) + 後退オイラー法による汎用電気回路過渡解析エンジン
-   対応: R, C, L, D, LED, DC, AC, SW, GND, NPN/PNP トランジスタ,
-         論理ゲート (NOT, AND, OR, NAND, XOR), CLK, 論理入力 (HIGH/LOW)
-   サーバー不要 (file:// 直接起動対応)・外部ライブラリ不使用
+   全10カテゴリ対応（電源/信号源, 受動, 制御源, ダイオード/オプト, BJT/FET,
+   スイッチ/保護, アナログIC, デジタル論理/FF, 伝送線路/RF, 基準/計測）
    ========================================================================== */
 (function (global) {
   "use strict";
 
-  const G_MIN = 1e-9; // 浮遊ノード安定化用リークコンダクタンス [S]
+  const G_MIN = 1e-9;
   const LOGIC_HIGH = 5.0;
   const LOGIC_THRESH = 2.5;
-  const LOGIC_R_OUT = 20.0; // 論理ゲート出力インピーダンス [Ω]
+  const LOGIC_R_OUT = 20.0;
 
   function ptKey(x, y) {
     return `${Math.round(x)},${Math.round(y)}`;
@@ -24,20 +23,95 @@
     return { x: lx * cos - ly * sin, y: lx * sin + ly * cos };
   }
 
-  // 素子の回転後の端子座標を返す（基本向き: rot=0）
+  function isGroundType(type) {
+    return type === "gnd" || type === "chassis_gnd" || type === "dgnd";
+  }
+
+  function isVoltageSourceType(type) {
+    return (
+      type === "dc" ||
+      type === "ac" ||
+      type === "sin_adv" ||
+      type === "pulse" ||
+      type === "pwl" ||
+      type === "am_mod" ||
+      type === "fm_mod" ||
+      type === "chirp" ||
+      type === "noise" ||
+      type === "battery" ||
+      type === "b_source"
+    );
+  }
+
+  function isBJTType(type) {
+    return type === "npn" || type === "pnp" || type === "darlington" || type === "igbt";
+  }
+
+  function isFETType(type) {
+    return type === "nmos" || type === "pmos" || type === "jfet_n" || type === "jfet_p" || type === "gan_fet";
+  }
+
+  function isDiodeType(type) {
+    return (
+      type === "diode" ||
+      type === "diode_shockley" ||
+      type === "diode_schottky" ||
+      type === "diode_zener" ||
+      type === "diode_varactor" ||
+      type === "led" ||
+      type === "photodiode" ||
+      type === "scr" ||
+      type === "triac" ||
+      type === "diac"
+    );
+  }
+
+  function isSingleInputGate(type) {
+    return (
+      type === "gate_buf" ||
+      type === "gate_not" ||
+      type === "gate_schmitt" ||
+      type === "tristate" ||
+      type === "open_drain"
+    );
+  }
+
+  function isTwoInputGate(type) {
+    return (
+      type === "gate_and" ||
+      type === "gate_or" ||
+      type === "gate_nand" ||
+      type === "gate_nor" ||
+      type === "gate_xor" ||
+      type === "gate_xnor"
+    );
+  }
+
+  function isLogicGate(type) {
+    return isSingleInputGate(type) || isTwoInputGate(type);
+  }
+
+  function isFlipFlop(type) {
+    return type === "ff_sr" || type === "ff_d" || type === "ff_jk" || type === "ff_t";
+  }
+
+  function isOpampLike(type) {
+    return type === "opamp" || type === "comparator" || type === "inst_amp" || type === "ota";
+  }
+
   function getTerminalCoords(comp, gridSize) {
     const gs = gridSize || 20;
     const half = 2 * gs; // 40px
+    const type = comp.type;
 
-    if (comp.type === "gnd") {
+    if (isGroundType(type) || type === "probe_v" || type === "param_sweep") {
       return [{ x: comp.x, y: comp.y }];
     }
-    if (comp.type === "clock" || comp.type === "logicIn") {
+    if (type === "clock" || type === "logicIn" || type === "timer555" || type === "vco" || type === "pll") {
       const p = rotateLocal(half, 0, comp.rot);
       return [{ x: comp.x + p.x, y: comp.y + p.y }];
     }
-    if (comp.type === "npn" || comp.type === "pnp") {
-      // 端子0: Base, 端子1: Collector, 端子2: Emitter
+    if (isBJTType(type) || isFETType(type)) {
       const b = rotateLocal(-half, 0, comp.rot);
       const c = rotateLocal(gs, -half, comp.rot);
       const e = rotateLocal(gs, half, comp.rot);
@@ -47,8 +121,7 @@
         { x: comp.x + e.x, y: comp.y + e.y }
       ];
     }
-    if (comp.type === "gate_and" || comp.type === "gate_or" || comp.type === "gate_nand" || comp.type === "gate_xor") {
-      // 端子0: A, 端子1: B, 端子2: Y
+    if (isTwoInputGate(type) || isOpampLike(type) || isFlipFlop(type)) {
       const a = rotateLocal(-half, -gs, comp.rot);
       const b = rotateLocal(-half, gs, comp.rot);
       const y = rotateLocal(half, 0, comp.rot);
@@ -58,7 +131,6 @@
         { x: comp.x + y.x, y: comp.y + y.y }
       ];
     }
-    // 2端子素子（R, C, L, D, LED, DC, AC, SW, NOT）
     const p0 = rotateLocal(-half, 0, comp.rot);
     const p1 = rotateLocal(half, 0, comp.rot);
     return [
@@ -98,9 +170,7 @@
     const uf = new UnionFind();
     const gndKeys = [];
 
-    for (const w of wires) {
-      uf.union(ptKey(w.x1, w.y1), ptKey(w.x2, w.y2));
-    }
+    for (const w of wires) uf.union(ptKey(w.x1, w.y1), ptKey(w.x2, w.y2));
 
     const compTermKeys = new Map();
     for (const c of components) {
@@ -111,10 +181,9 @@
         return k;
       });
       compTermKeys.set(c.id, keys);
-      if (c.type === "gnd") gndKeys.push(keys[0]);
+      if (isGroundType(c.type)) gndKeys.push(keys[0]);
     }
 
-    // T字接続対応
     const allPoints = Array.from(uf.parent.keys()).map((k) => {
       const [sx, sy] = k.split(",");
       return { key: k, x: Number(sx), y: Number(sy) };
@@ -141,9 +210,10 @@
     let hasGround = gndKeys.length > 0;
     const gndRoots = new Set(gndKeys.map((k) => uf.find(k)));
     if (!hasGround) {
-      const firstSrc = components.find((c) => c.type === "dc" || c.type === "ac");
+      const firstSrc = components.find((c) => isVoltageSourceType(c.type));
       if (firstSrc) {
-        gndRoots.add(uf.find(compTermKeys.get(firstSrc.id)[1]));
+        const keys = compTermKeys.get(firstSrc.id);
+        if (keys && keys[1]) gndRoots.add(uf.find(keys[1]));
       }
     }
 
@@ -160,9 +230,7 @@
     for (const pt of allPoints) pointToNode.set(pt.key, getNodeId(pt.key));
 
     const compNodes = new Map();
-    for (const c of components) {
-      compNodes.set(c.id, compTermKeys.get(c.id).map(getNodeId));
-    }
+    for (const c of components) compNodes.set(c.id, compTermKeys.get(c.id).map(getNodeId));
 
     return { nodeCount: nextNodeId - 1, hasGround, compNodes, pointToNode, compTermKeys, gndRoots };
   }
@@ -213,9 +281,31 @@
     return x;
   }
 
+  function evalPWL(pointsStr, t) {
+    const pairs = String(pointsStr || "0,0")
+      .trim()
+      .split(/\s+/)
+      .map((s) => s.split(",").map(Number))
+      .filter((p) => p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+      .sort((a, b) => a[0] - b[0]);
+    if (pairs.length === 0) return 0;
+    if (t <= pairs[0][0]) return pairs[0][1];
+    if (t >= pairs[pairs.length - 1][0]) return pairs[pairs.length - 1][1];
+    for (let i = 0; i < pairs.length - 1; i++) {
+      const [t0, v0] = pairs[i];
+      const [t1, v1] = pairs[i + 1];
+      if (t >= t0 && t <= t1) {
+        const r = t1 - t0 > 1e-12 ? (t - t0) / (t1 - t0) : 0;
+        return v0 + (v1 - v0) * r;
+      }
+    }
+    return 0;
+  }
+
   function evalSourceVoltage(comp, t) {
-    if (comp.type === "dc") return Number(comp.value) || 0;
-    if (comp.type === "ac") {
+    const type = comp.type;
+    if (type === "dc" || type === "battery") return Number(comp.value) || 0;
+    if (type === "ac") {
       const amp = Number(comp.amp) || 0;
       const freq = Math.max(0, Number(comp.freq) || 0);
       const phase = ((Number(comp.phase) || 0) * Math.PI) / 180;
@@ -229,37 +319,89 @@
       }
       return offset + amp * Math.sin(arg);
     }
-    if (comp.type === "clock") {
+    if (type === "sin_adv") {
+      const delay = Math.max(0, Number(comp.delay) || 0);
+      const offset = Number(comp.offset) || 0;
+      if (t < delay) return offset;
+      const dt = t - delay;
+      const amp = Number(comp.amp) || 0;
+      const freq = Math.max(0, Number(comp.freq) || 0);
+      const damp = Math.max(0, Number(comp.damp) || 0);
+      return offset + amp * Math.exp(-damp * dt) * Math.sin(2 * Math.PI * freq * dt);
+    }
+    if (type === "pulse") {
+      const vLow = Number(comp.vLow) || 0;
+      const vHigh = Number(comp.vHigh) || 5;
+      const freq = Math.max(0.1, Number(comp.freq) || 100);
+      const duty = Math.max(1, Math.min(99, Number(comp.duty) || 50)) / 100;
+      const tr = Math.max(1e-6, (Number(comp.tr) || 0.1) * 1e-3);
+      const tf = Math.max(1e-6, (Number(comp.tf) || 0.1) * 1e-3);
+      const period = 1 / freq;
+      const pt = t % period;
+      const highDur = period * duty;
+      if (pt < tr) return vLow + ((vHigh - vLow) * pt) / tr;
+      if (pt < highDur) return vHigh;
+      if (pt < highDur + tf) return vHigh - ((vHigh - vLow) * (pt - highDur)) / tf;
+      return vLow;
+    }
+    if (type === "pwl") return evalPWL(comp.points, t);
+    if (type === "am_mod") {
+      const amp = Number(comp.amp) || 5;
+      const fc = Number(comp.fc) || 500;
+      const fm = Number(comp.fm) || 50;
+      const m = Number(comp.modIndex) || 0.8;
+      return amp * (1 + m * Math.sin(2 * Math.PI * fm * t)) * Math.sin(2 * Math.PI * fc * t);
+    }
+    if (type === "fm_mod") {
+      const amp = Number(comp.amp) || 5;
+      const fc = Number(comp.fc) || 400;
+      const fm = Number(comp.fm) || 40;
+      const dev = Number(comp.dev) || 200;
+      return amp * Math.sin(2 * Math.PI * fc * t + (dev / Math.max(1, fm)) * Math.sin(2 * Math.PI * fm * t));
+    }
+    if (type === "chirp") {
+      const amp = Number(comp.amp) || 5;
+      const f0 = Number(comp.fStart) || 50;
+      const f1 = Number(comp.fEnd) || 500;
+      const sweep = Math.max(1e-3, (Number(comp.sweepMs) || 20) * 1e-3);
+      const lt = t % sweep;
+      return amp * Math.sin(2 * Math.PI * (f0 * lt + 0.5 * ((f1 - f0) / sweep) * lt * lt));
+    }
+    if (type === "noise") return (Number(comp.amp) || 1) * (Math.random() * 2 - 1);
+    if (type === "clock" || type === "timer555") {
       const freq = Math.max(0.1, Number(comp.freq) || 100);
       const amp = Number(comp.amp) || LOGIC_HIGH;
-      const norm = (t * freq) % 1;
-      return norm < 0.5 ? amp : 0;
+      return (t * freq) % 1 < 0.5 ? amp : 0;
     }
-    if (comp.type === "logicIn") {
-      return comp.high ? (Number(comp.amp) || LOGIC_HIGH) : 0;
+    if (type === "vco" || type === "pll") {
+      return (Number(comp.amp) || LOGIC_HIGH) * Math.sin(2 * Math.PI * Math.max(1, Number(comp.f0) || 200) * t);
+    }
+    if (type === "logicIn") return comp.high ? (Number(comp.amp) || LOGIC_HIGH) : 0;
+    if (type === "b_source") {
+      try {
+        const expr = String(comp.expr || "0").replace(/\bpi\b/gi, "Math.PI").replace(/\bsin\b/g, "Math.sin").replace(/\bcos\b/g, "Math.cos").replace(/\bexp\b/g, "Math.exp");
+        const fn = new Function("t", `return Number(${expr});`);
+        const v = fn(t);
+        return Number.isFinite(v) ? v : 0;
+      } catch (_) {
+        return Number(comp.value) || 0;
+      }
     }
     return 0;
-  }
-
-  function isLogicGate(type) {
-    return (
-      type === "gate_not" ||
-      type === "gate_and" ||
-      type === "gate_or" ||
-      type === "gate_nand" ||
-      type === "gate_xor"
-    );
   }
 
   function evalGateOutput(type, va, vb) {
     const a = va >= LOGIC_THRESH;
     const b = vb >= LOGIC_THRESH;
     let out = false;
-    if (type === "gate_not") out = !a;
+    if (type === "gate_buf" || type === "gate_schmitt" || type === "tristate" || type === "open_drain") out = a;
+    else if (type === "gate_not") out = !a;
     else if (type === "gate_and") out = a && b;
     else if (type === "gate_or") out = a || b;
     else if (type === "gate_nand") out = !(a && b);
+    else if (type === "gate_nor") out = !(a || b);
     else if (type === "gate_xor") out = a !== b;
+    else if (type === "gate_xnor") out = a === b;
     return out ? LOGIC_HIGH : 0;
   }
 
@@ -268,9 +410,11 @@
       this.time = 0;
       this.capVoltages = new Map();
       this.indCurrents = new Map();
-      this.diodeStates = new Map(); // id -> boolean
-      this.bjtStates = new Map();   // id -> { mode: 'off'|'active'|'sat', ib: number }
-      this.gateOutputs = new Map(); // id -> 0 | 5
+      this.diodeStates = new Map();
+      this.bjtStates = new Map();
+      this.gateOutputs = new Map();
+      this.ffStates = new Map();
+      this.opampOutputs = new Map();
       this.lastResults = {
         time: 0,
         hasGround: false,
@@ -290,6 +434,8 @@
       this.diodeStates.clear();
       this.bjtStates.clear();
       this.gateOutputs.clear();
+      this.ffStates.clear();
+      this.opampOutputs.clear();
       this.lastResults.time = 0;
       this.lastResults.nodeVoltages = [0];
       this.lastResults.compValues = new Map();
@@ -299,18 +445,19 @@
       const safeDt = Math.max(1e-9, dt);
       const net = buildNetlist(components, wires, gridSize);
       const N = net.nodeCount;
-      const vSources = components.filter((c) => c.type === "dc" || c.type === "ac");
+      const vSources = components.filter((c) => isVoltageSourceType(c.type));
       const M = vSources.length;
       const size = N + M;
       const tNext = this.time + safeDt;
 
       const hasNonlinear = components.some(
         (c) =>
-          c.type === "diode" ||
-          c.type === "led" ||
-          c.type === "npn" ||
-          c.type === "pnp" ||
-          isLogicGate(c.type)
+          isDiodeType(c.type) ||
+          isBJTType(c.type) ||
+          isFETType(c.type) ||
+          isLogicGate(c.type) ||
+          isFlipFlop(c.type) ||
+          isOpampLike(c.type)
       );
       const maxIter = hasNonlinear ? 10 : 1;
       let solution = null;
@@ -339,8 +486,9 @@
         for (const c of components) {
           const nodes = net.compNodes.get(c.id);
           if (!nodes) continue;
+          const type = c.type;
 
-          if (c.type === "clock" || c.type === "logicIn") {
+          if (type === "clock" || type === "logicIn" || type === "timer555" || type === "vco" || type === "pll") {
             const nOut = nodes[0];
             const vOut = evalSourceVoltage(c, tNext);
             const gOut = 1 / LOGIC_R_OUT;
@@ -349,44 +497,50 @@
             continue;
           }
 
-          if (isLogicGate(c.type)) {
-            const nOut = c.type === "gate_not" ? nodes[1] : nodes[2];
-            const vOut = this.gateOutputs.get(c.id) || 0;
+          if (isLogicGate(type)) {
+            const nOut = isSingleInputGate(type) ? nodes[1] : nodes[2];
+            if (type === "tristate" && c.enabled === false) {
+              addConductance(nOut, 0, 1e-8);
+            } else {
+              const vOut = this.gateOutputs.get(c.id) || 0;
+              if (type === "open_drain" && vOut > 0) {
+                addConductance(nOut, 0, 1e-8);
+              } else {
+                const gOut = 1 / LOGIC_R_OUT;
+                addConductance(nOut, 0, gOut);
+                addCurrentSource(0, nOut, gOut * vOut);
+              }
+            }
+            continue;
+          }
+
+          if (isFlipFlop(type)) {
+            const nOut = nodes[2];
+            const st = this.ffStates.get(c.id) || { q: 0, prevClk: false };
+            const vOut = st.q ? LOGIC_HIGH : 0;
             const gOut = 1 / LOGIC_R_OUT;
             addConductance(nOut, 0, gOut);
             addCurrentSource(0, nOut, gOut * vOut);
             continue;
           }
 
-          if (c.type === "npn" || c.type === "pnp") {
-            const nB = nodes[0];
-            const nC = nodes[1];
-            const nE = nodes[2];
-            const st = this.bjtStates.get(c.id) || { mode: "off", ib: 0 };
-            const beta = Math.max(10, Number(c.beta) || 100);
-            const vf = 0.7;
-            const rBE = 20;
-            const gBE = 1 / rBE;
+          if (isOpampLike(type)) {
+            const nOut = nodes[2];
+            const vOut = this.opampOutputs.get(c.id) || 0;
+            const gOut = 1 / 10.0;
+            addConductance(nOut, 0, gOut);
+            addCurrentSource(0, nOut, gOut * vOut);
+            continue;
+          }
 
-            if (c.type === "npn") {
-              if (st.mode === "off") {
-                addConductance(nB, nE, 1e-8);
-                addConductance(nC, nE, 1e-8);
-              } else {
-                addConductance(nB, nE, gBE);
-                addCurrentSource(nE, nB, gBE * vf);
-                if (st.mode === "sat") {
-                  const gSat = 1 / 10;
-                  addConductance(nC, nE, gSat);
-                  addCurrentSource(nE, nC, gSat * 0.2);
-                } else {
-                  const ic = Math.max(0, Math.min(2.0, beta * Math.max(0, st.ib)));
-                  addCurrentSource(nC, nE, ic);
-                  addConductance(nC, nE, 1e-6);
-                }
-              }
-            } else {
-              // PNP
+          if (isBJTType(type)) {
+            const nB = nodes[0], nC = nodes[1], nE = nodes[2];
+            const st = this.bjtStates.get(c.id) || { mode: "off", ib: 0 };
+            const beta = Math.max(10, Number(c.beta) || (type === "darlington" ? 1000 : 100));
+            const vf = type === "darlington" ? 1.4 : 0.7;
+            const gBE = 1 / 20;
+
+            if (type === "pnp") {
               if (st.mode === "off") {
                 addConductance(nE, nB, 1e-8);
                 addConductance(nE, nC, 1e-8);
@@ -398,37 +552,71 @@
                   addConductance(nE, nC, gSat);
                   addCurrentSource(nC, nE, gSat * 0.2);
                 } else {
-                  const ic = Math.max(0, Math.min(2.0, beta * Math.max(0, st.ib)));
-                  addCurrentSource(nE, nC, ic);
+                  addCurrentSource(nE, nC, Math.max(0, Math.min(2.0, beta * Math.max(0, st.ib))));
                   addConductance(nE, nC, 1e-6);
+                }
+              }
+            } else {
+              if (st.mode === "off") {
+                addConductance(nB, nE, 1e-8);
+                addConductance(nC, nE, 1e-8);
+              } else {
+                addConductance(nB, nE, gBE);
+                addCurrentSource(nE, nB, gBE * vf);
+                if (st.mode === "sat") {
+                  const gSat = 1 / 10;
+                  addConductance(nC, nE, gSat);
+                  addCurrentSource(nE, nC, gSat * 0.2);
+                } else {
+                  addCurrentSource(nC, nE, Math.max(0, Math.min(2.0, beta * Math.max(0, st.ib))));
+                  addConductance(nC, nE, 1e-6);
                 }
               }
             }
             continue;
           }
 
-          if (nodes.length < 2) continue;
-          const n1 = nodes[0];
-          const n2 = nodes[1];
+          if (isFETType(type)) {
+            const nG = nodes[0], nD = nodes[1], nS = nodes[2];
+            addConductance(nG, nS, 1e-9);
+            const st = this.bjtStates.get(c.id) || { mode: "off", ib: 0 };
+            addConductance(nD, nS, st.mode === "off" ? 1e-8 : 1 / (type === "gan_fet" ? 0.2 : 1.0));
+            continue;
+          }
 
-          if (c.type === "resistor") {
+          if (nodes.length < 2) continue;
+          const n1 = nodes[0], n2 = nodes[1];
+
+          if (type === "dc_current") {
+            addCurrentSource(n1, n2, Number(c.value) || 0.01);
+          } else if (type === "resistor" || type === "polyswitch") {
             addConductance(n1, n2, 1 / Math.max(1e-3, Number(c.value) || 1000));
-          } else if (c.type === "switch") {
+          } else if (type === "pot") {
+            const ratio = Math.max(0.01, Math.min(0.99, Number(c.ratio) || 0.5));
+            addConductance(n1, n2, 1 / Math.max(1, (Number(c.value) || 10000) * ratio));
+          } else if (type === "memristor") {
+            const rMin = Number(c.rMin) || 100;
+            const rMax = Number(c.rMax) || 10000;
+            const w = Math.max(0, Math.min(1, Number(c.state) || 0.5));
+            addConductance(n1, n2, 1 / (rMin + (rMax - rMin) * w));
+          } else if (type === "switch" || type === "push_btn" || type === "sw_spdt" || type === "mux_analog" || type === "breaker") {
             addConductance(n1, n2, 1 / (c.closed ? 0.01 : 1e9));
-          } else if (c.type === "capacitor") {
+          } else if (type === "fuse") {
+            addConductance(n1, n2, 1 / (c.blown ? 1e9 : 0.05));
+          } else if (type === "capacitor" || type === "cap_elec") {
             const C = Math.max(1e-12, (Number(c.value) || 10) * 1e-6);
             const vPrev = this.capVoltages.get(c.id) || 0;
             const gEq = C / safeDt;
             addConductance(n1, n2, gEq);
             addCurrentSource(n2, n1, gEq * vPrev);
-          } else if (c.type === "inductor") {
+          } else if (type === "inductor" || type === "ind_sat") {
             const L = Math.max(1e-9, (Number(c.value) || 100) * 1e-3);
             const iPrev = this.indCurrents.get(c.id) || 0;
             addConductance(n1, n2, safeDt / L);
             addCurrentSource(n1, n2, iPrev);
-          } else if (c.type === "diode" || c.type === "led") {
+          } else if (isDiodeType(type)) {
             const isOn = !!this.diodeStates.get(c.id);
-            const vf = Number(c.vf) || (c.type === "led" ? 2.0 : 0.7);
+            const vf = Number(c.vf) || (type === "led" ? 2.0 : type === "diode_schottky" ? 0.3 : 0.7);
             if (isOn) {
               const gOn = 1 / 1.0;
               addConductance(n1, n2, gOn);
@@ -436,14 +624,19 @@
             } else {
               addConductance(n1, n2, 1e-8);
             }
+          } else if (type === "tline" || type === "tline_lossy" || type === "coax" || type === "microstrip" || type === "sparam") {
+            addConductance(n1, n2, 1 / Math.max(0.5, Number(c.rLoss) || 5));
+          } else if (type === "transformer" || type === "ldo" || type === "relay" || type === "sw_vc" || type === "optocoupler") {
+            addConductance(n1, n2, 1 / 100);
+          } else {
+            addConductance(n1, n2, 1 / 1000);
           }
         }
 
         vSources.forEach((src, idx) => {
           const row = N + idx;
           const nodes = net.compNodes.get(src.id);
-          const nPos = nodes[0];
-          const nNeg = nodes[1];
+          const nPos = nodes[0], nNeg = nodes[1];
           const v = evalSourceVoltage(src, tNext);
           if (nPos > 0) {
             A[nPos - 1][row] += 1;
@@ -457,31 +650,30 @@
         });
 
         solution = solveLinearSystem(A, b);
-        if (!solution) break;
-        if (!hasNonlinear) break;
+        if (!solution || !hasNonlinear) break;
 
         let changed = false;
         const getV = (n) => (n > 0 ? solution[n - 1] : 0);
 
         for (const c of components) {
           const nodes = net.compNodes.get(c.id);
-          if (c.type === "diode" || c.type === "led") {
+          const type = c.type;
+          if (isDiodeType(type)) {
             const vd = getV(nodes[0]) - getV(nodes[1]);
-            const vf = Number(c.vf) || (c.type === "led" ? 2.0 : 0.7);
+            const vf = Number(c.vf) || (type === "led" ? 2.0 : type === "diode_schottky" ? 0.3 : 0.7);
             const wasOn = !!this.diodeStates.get(c.id);
             const nowOn = wasOn ? vd > vf + 1e-6 : vd >= vf;
             if (nowOn !== wasOn) {
               this.diodeStates.set(c.id, nowOn);
               changed = true;
             }
-          } else if (c.type === "npn" || c.type === "pnp") {
-            const vB = getV(nodes[0]);
-            const vC = getV(nodes[1]);
-            const vE = getV(nodes[2]);
+          } else if (isBJTType(type)) {
+            const vB = getV(nodes[0]), vC = getV(nodes[1]), vE = getV(nodes[2]);
             const st = this.bjtStates.get(c.id) || { mode: "off", ib: 0 };
-            const vbe = c.type === "npn" ? vB - vE : vE - vB;
-            const vce = c.type === "npn" ? vC - vE : vE - vC;
-            const vf = 0.7;
+            const vbe = type === "pnp" ? vE - vB : vB - vE;
+            const vce = type === "pnp" ? vE - vC : vC - vE;
+            const vf = type === "darlington" ? 1.4 : 0.7;
+            const beta = Math.max(10, Number(c.beta) || (type === "darlington" ? 1000 : 100));
             let nextMode = "off";
             let nextIb = 0;
 
@@ -491,35 +683,51 @@
                 nextIb = Math.max(0, (vbe - vf) / 20);
                 changed = true;
               }
+            } else if (vbe <= vf + 1e-6) {
+              nextMode = "off";
+              nextIb = 0;
+              changed = true;
             } else {
-              if (vbe <= vf + 1e-6) {
-                nextMode = "off";
-                nextIb = 0;
-                changed = true;
+              nextIb = (vbe - vf) / 20;
+              if (st.mode === "active") {
+                nextMode = vce <= 0.2 ? "sat" : "active";
               } else {
-                nextIb = (vbe - vf) / 20;
-                const beta = Math.max(10, Number(c.beta) || 100);
-                if (st.mode === "active") {
-                  // 能動領域で Vce が飽和電圧以下まで落ちたら飽和領域へ
-                  nextMode = vce <= 0.2 ? "sat" : "active";
-                } else {
-                  // 飽和領域のコレクタ電流が β*Ib を超えたときだけ能動領域へ戻る
-                  const icSat = Math.max(0, (vce - 0.2) / 10);
-                  nextMode = icSat > beta * nextIb * 1.02 ? "active" : "sat";
-                }
-                if (nextMode !== st.mode || Math.abs(nextIb - st.ib) > 1e-5) {
-                  changed = true;
-                }
+                const icSat = Math.max(0, (vce - 0.2) / 10);
+                nextMode = icSat > beta * nextIb * 1.02 ? "active" : "sat";
               }
+              if (nextMode !== st.mode || Math.abs(nextIb - st.ib) > 1e-5) changed = true;
             }
             this.bjtStates.set(c.id, { mode: nextMode, ib: nextIb });
-          } else if (isLogicGate(c.type)) {
+          } else if (isFETType(type)) {
+            const vG = getV(nodes[0]), vS = getV(nodes[2]);
+            const vgs = type === "pmos" || type === "jfet_p" ? vS - vG : vG - vS;
+            const vth = Math.abs(Number(c.vth) || 1.8);
+            const st = this.bjtStates.get(c.id) || { mode: "off", ib: 0 };
+            const on = type === "jfet_n" || type === "jfet_p" ? vgs > -vth : vgs >= vth;
+            const nextMode = on ? "sat" : "off";
+            if (nextMode !== st.mode) {
+              this.bjtStates.set(c.id, { mode: nextMode, ib: 0 });
+              changed = true;
+            }
+          } else if (isLogicGate(type)) {
             const va = getV(nodes[0]);
-            const vb = c.type === "gate_not" ? 0 : getV(nodes[1]);
-            const nextOut = evalGateOutput(c.type, va, vb);
+            const vb = isSingleInputGate(type) ? 0 : getV(nodes[1]);
+            const nextOut = evalGateOutput(type, va, vb);
             const prevOut = this.gateOutputs.get(c.id) || 0;
             if (nextOut !== prevOut) {
               this.gateOutputs.set(c.id, nextOut);
+              changed = true;
+            }
+          } else if (isOpampLike(type)) {
+            const vp = getV(nodes[0]), vn = getV(nodes[1]);
+            const rail = Number(c.vRail) || 15;
+            const gain = Number(c.gain) || 10000;
+            const nextOut = type === "comparator"
+              ? (vp >= vn ? (Number(c.vHigh) || 5) : (Number(c.vLow) || 0))
+              : Math.max(-rail, Math.min(rail, (vp - vn) * Math.min(gain, 1000)));
+            const prevOut = this.opampOutputs.get(c.id) || 0;
+            if (Math.abs(nextOut - prevOut) > 0.01) {
+              this.opampOutputs.set(c.id, nextOut);
               changed = true;
             }
           }
@@ -544,77 +752,98 @@
       const nodeVoltages = new Array(N + 1).fill(0);
       for (let i = 0; i < N; i++) nodeVoltages[i + 1] = solution[i];
 
+      for (const c of components) {
+        if (!isFlipFlop(c.type)) continue;
+        const nodes = net.compNodes.get(c.id);
+        const st = this.ffStates.get(c.id) || { q: 0, prevClk: false };
+        const aHigh = nodeVoltages[nodes[0]] >= LOGIC_THRESH;
+        const bHigh = nodeVoltages[nodes[1]] >= LOGIC_THRESH;
+        if (c.type === "ff_sr") {
+          if (aHigh && !bHigh) st.q = 1;
+          else if (!aHigh && bHigh) st.q = 0;
+        } else if (c.type === "ff_d") {
+          if (bHigh && !st.prevClk) st.q = aHigh ? 1 : 0;
+          st.prevClk = bHigh;
+        } else if (c.type === "ff_jk") {
+          if (bHigh && !st.prevClk) st.q = aHigh ? (st.q ? 0 : 1) : 0;
+          st.prevClk = bHigh;
+        } else if (c.type === "ff_t") {
+          if (bHigh && !st.prevClk && aHigh) st.q = st.q ? 0 : 1;
+          st.prevClk = bHigh;
+        }
+        this.ffStates.set(c.id, st);
+      }
+
       const compValues = new Map();
       let vSrcIdx = 0;
 
       for (const c of components) {
         const nodes = net.compNodes.get(c.id);
-        if (c.type === "gnd") {
+        const type = c.type;
+        if (isGroundType(type)) {
           compValues.set(c.id, { v1: 0, v2: 0, v: 0, i: 0, p: 0, n1: 0, n2: 0 });
           continue;
         }
-        if (c.type === "clock" || c.type === "logicIn") {
+        if (type === "probe_v" || type === "param_sweep") {
           const v = nodeVoltages[nodes[0]];
-          const vTarget = evalSourceVoltage(c, tNext);
-          const i = (vTarget - v) / LOGIC_R_OUT;
+          compValues.set(c.id, { n1: nodes[0], n2: 0, v1: v, v2: 0, v, i: 0, p: 0 });
+          continue;
+        }
+        if (type === "clock" || type === "logicIn" || type === "timer555" || type === "vco" || type === "pll") {
+          const v = nodeVoltages[nodes[0]];
+          const i = (evalSourceVoltage(c, tNext) - v) / LOGIC_R_OUT;
           compValues.set(c.id, { n1: nodes[0], n2: 0, v1: v, v2: 0, v, i, p: v * i });
           continue;
         }
-        if (isLogicGate(c.type)) {
-          const nOut = c.type === "gate_not" ? nodes[1] : nodes[2];
+        if (isLogicGate(type)) {
+          const nOut = isSingleInputGate(type) ? nodes[1] : nodes[2];
           const vOut = nodeVoltages[nOut];
-          const vTarget = this.gateOutputs.get(c.id) || 0;
-          const i = (vTarget - vOut) / LOGIC_R_OUT;
+          const i = ((this.gateOutputs.get(c.id) || 0) - vOut) / LOGIC_R_OUT;
           compValues.set(c.id, { n1: nodes[0], n2: nOut, v1: nodeVoltages[nodes[0]], v2: vOut, v: vOut, i, p: vOut * i });
           continue;
         }
-        if (c.type === "npn" || c.type === "pnp") {
-          const vB = nodeVoltages[nodes[0]];
-          const vC = nodeVoltages[nodes[1]];
-          const vE = nodeVoltages[nodes[2]];
+        if (isFlipFlop(type) || isOpampLike(type)) {
+          const vOut = nodeVoltages[nodes[2]];
+          compValues.set(c.id, { n1: nodes[0], n2: nodes[2], v1: nodeVoltages[nodes[0]], v2: vOut, v: vOut, i: 0, p: 0 });
+          continue;
+        }
+        if (isBJTType(type) || isFETType(type)) {
+          const vC = nodeVoltages[nodes[1]], vE = nodeVoltages[nodes[2]];
           const st = this.bjtStates.get(c.id) || { mode: "off", ib: 0 };
-          const vce = c.type === "npn" ? vC - vE : vE - vC;
+          const vce = type === "pnp" || type === "pmos" || type === "jfet_p" ? vE - vC : vC - vE;
           let ic = 0;
-          if (st.mode === "sat") ic = Math.max(0, (vce - 0.2) / 10);
-          else if (st.mode === "active") ic = Math.min(2.0, (Number(c.beta) || 100) * Math.max(0, st.ib));
-          compValues.set(c.id, {
-            n1: nodes[1],
-            n2: nodes[2],
-            v1: vC,
-            v2: vE,
-            v: vce,
-            i: ic,
-            ib: st.ib,
-            p: Math.abs(vce * ic)
-          });
+          if (isBJTType(type)) {
+            if (st.mode === "sat") ic = Math.max(0, (vce - 0.2) / 10);
+            else if (st.mode === "active") ic = Math.min(2.0, (Number(c.beta) || 100) * Math.max(0, st.ib));
+          } else {
+            ic = st.mode === "off" ? 0 : Math.max(0, vce / (type === "gan_fet" ? 0.2 : 1.0));
+          }
+          compValues.set(c.id, { n1: nodes[1], n2: nodes[2], v1: vC, v2: vE, v: vce, i: ic, ib: st.ib, p: Math.abs(vce * ic) });
           continue;
         }
 
-        const n1 = nodes[0];
-        const n2 = nodes[1];
-        const v1 = nodeVoltages[n1];
-        const v2 = nodeVoltages[n2];
+        const n1 = nodes[0], n2 = nodes[1];
+        const v1 = nodeVoltages[n1], v2 = nodeVoltages[n2];
         const v = v1 - v2;
         let i = 0;
 
-        if (c.type === "resistor") i = v / Math.max(1e-3, Number(c.value) || 1000);
-        else if (c.type === "switch") i = v / (c.closed ? 0.01 : 1e9);
-        else if (c.type === "capacitor") {
+        if (isVoltageSourceType(type)) i = solution[N + vSrcIdx++];
+        else if (type === "dc_current") i = Number(c.value) || 0.01;
+        else if (type === "resistor" || type === "polyswitch") i = v / Math.max(1e-3, Number(c.value) || 1000);
+        else if (type === "capacitor" || type === "cap_elec") {
           const C = Math.max(1e-12, (Number(c.value) || 10) * 1e-6);
-          const vPrev = this.capVoltages.get(c.id) || 0;
-          i = (C / safeDt) * (v - vPrev);
+          i = (C / safeDt) * (v - (this.capVoltages.get(c.id) || 0));
           this.capVoltages.set(c.id, v);
-        } else if (c.type === "inductor") {
+        } else if (type === "inductor" || type === "ind_sat") {
           const L = Math.max(1e-9, (Number(c.value) || 100) * 1e-3);
-          const iPrev = this.indCurrents.get(c.id) || 0;
-          i = iPrev + (safeDt / L) * v;
+          i = (this.indCurrents.get(c.id) || 0) + (safeDt / L) * v;
           this.indCurrents.set(c.id, i);
-        } else if (c.type === "diode" || c.type === "led") {
+        } else if (isDiodeType(type)) {
           const isOn = !!this.diodeStates.get(c.id);
-          const vf = Number(c.vf) || (c.type === "led" ? 2.0 : 0.7);
+          const vf = Number(c.vf) || (type === "led" ? 2.0 : type === "diode_schottky" ? 0.3 : 0.7);
           i = isOn ? (v - vf) / 1.0 : v * 1e-8;
-        } else if (c.type === "dc" || c.type === "ac") {
-          i = solution[N + vSrcIdx++];
+        } else {
+          i = v / 1000;
         }
 
         compValues.set(c.id, { n1, n2, v1, v2, v, i, p: v * i });
@@ -639,7 +868,16 @@
     CircuitSimulator,
     buildNetlist,
     getTerminalCoords,
+    isGroundType,
+    isVoltageSourceType,
+    isBJTType,
+    isFETType,
+    isDiodeType,
     isLogicGate,
+    isSingleInputGate,
+    isTwoInputGate,
+    isOpampLike,
+    isFlipFlop,
     ptKey
   };
 })(window);

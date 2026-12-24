@@ -7,6 +7,7 @@
   "use strict";
 
   const Solver = window.CircuitSolver;
+  const Catalog = window.CircuitCatalog;
   const GRID = 20;
   const SCOPE_DIVS_X = 10;
   const SCOPE_DIVS_Y = 8;
@@ -16,26 +17,11 @@
   const STORAGE_KEY = "wavelab_circuit_state_v1";
   const TRACE_COLORS = ["#38bdf8", "#fbbf24", "#34d399", "#f472b6"];
 
-  const PART_LABELS = {
-    resistor: "抵抗 R",
-    capacitor: "コンデンサ C",
-    inductor: "コイル L",
-    diode: "ダイオード D",
-    led: "LED",
-    dc: "直流電源 DC",
-    ac: "交流電源 AC",
-    switch: "スイッチ SW",
-    gnd: "GND",
-    npn: "NPN トランジスタ",
-    pnp: "PNP トランジスタ",
-    clock: "クロック (CLK)",
-    logicIn: "論理入力 (0/1)",
-    gate_not: "NOT ゲート",
-    gate_and: "AND ゲート",
-    gate_or: "OR ゲート",
-    gate_nand: "NAND ゲート",
-    gate_xor: "XOR ゲート"
-  };
+  const PART_LABELS = new Proxy({}, {
+    get(_target, prop) {
+      return Catalog ? Catalog.getLabel(String(prop)) : String(prop);
+    }
+  });
 
   // アプリ状態
   const state = {
@@ -78,6 +64,10 @@
     probes: [],
     scopeSamples: [],
     scopeCursorX: null,
+    scopeCursorMode: false,
+    scopeCursorA: 0.28, // 0..1 (表示ウィンドウ内の相対位置)
+    scopeCursorB: 0.68, // 0..1
+    draggingScopeCursor: null, // 'A' | 'B' | null
     scopePanOffsetSec: 0, // 最新時刻からの過去方向オフセット [秒]
     layout: { leftW: 248, rightW: 272, scopeH: 250 }
   };
@@ -91,6 +81,8 @@
     runIcon: document.getElementById("runIcon"),
     runLabel: document.getElementById("runLabel"),
     btnResetSim: document.getElementById("btnResetSim"),
+    btnCircuitUndo: document.getElementById("btnCircuitUndo"),
+    btnCircuitRedo: document.getElementById("btnCircuitRedo"),
     btnRotateComp: document.getElementById("btnRotateComp"),
     btnDeleteSelected: document.getElementById("btnDeleteSelected"),
     btnClearCircuit: document.getElementById("btnClearCircuit"),
@@ -111,6 +103,8 @@
     splitRight: document.getElementById("splitRight"),
     splitScope: document.getElementById("splitScope"),
     btnScopeLive: document.getElementById("btnScopeLive"),
+    btnScopeCursorMode: document.getElementById("btnScopeCursorMode"),
+    scopeMeasureBar: document.getElementById("scopeMeasureBar"),
     scopeLed: document.getElementById("scopeLed"),
     selTimeDiv: document.getElementById("selTimeDiv"),
     selSimSpeed: document.getElementById("selSimSpeed"),
@@ -122,7 +116,9 @@
     scopeReadoutBar: document.getElementById("scopeReadoutBar"),
     propPanel: document.getElementById("propPanel"),
     probeList: document.getElementById("probeList"),
-    btnClearProbes: document.getElementById("btnClearProbes")
+    btnClearProbes: document.getElementById("btnClearProbes"),
+    inpPartSearch: document.getElementById("inpPartSearch"),
+    partCatalogContainer: document.getElementById("partCatalogContainer")
   };
 
   const cCtx = els.circuitCanvas.getContext("2d");
@@ -159,8 +155,80 @@
     } catch (_) {}
   }
 
+  // =========================================================================
+  // Undo / Redo 履歴管理（Ctrl+Z / Ctrl+Y / ボタン）
+  // =========================================================================
+  const MAX_HISTORY = 50;
+  const history = [];
+  let historyIndex = -1;
+  let isRestoringHistory = false;
+
+  function captureCircuitSnapshot() {
+    return JSON.stringify({
+      nextId: state.nextId,
+      components: state.components,
+      wires: state.wires,
+      probes: state.probes
+    });
+  }
+
+  function updateUndoRedoUI() {
+    if (els.btnCircuitUndo) els.btnCircuitUndo.disabled = historyIndex <= 0;
+    if (els.btnCircuitRedo) els.btnCircuitRedo.disabled = historyIndex < 0 || historyIndex >= history.length - 1;
+  }
+
+  function commitHistory() {
+    if (!readyToSave || isRestoringHistory) return;
+    const snapStr = captureCircuitSnapshot();
+    if (historyIndex >= 0 && history[historyIndex] === snapStr) return;
+    if (historyIndex < history.length - 1) {
+      history.splice(historyIndex + 1);
+    }
+    history.push(snapStr);
+    if (history.length > MAX_HISTORY) {
+      history.shift();
+    } else {
+      historyIndex++;
+    }
+    historyIndex = history.length - 1;
+    updateUndoRedoUI();
+  }
+
+  function restoreHistorySnapshot(snapStr) {
+    try {
+      const data = JSON.parse(snapStr);
+      isRestoringHistory = true;
+      state.nextId = data.nextId || state.nextId;
+      state.components = Array.isArray(data.components) ? data.components : [];
+      state.wires = Array.isArray(data.wires) ? data.wires : [];
+      state.probes = Array.isArray(data.probes) ? data.probes : [];
+      clearSelection();
+      renderProbeList();
+      renderPropPanel();
+      updateUndoRedoUI();
+      saveCircuitState();
+    } finally {
+      isRestoringHistory = false;
+    }
+  }
+
+  function undoCircuit() {
+    if (historyIndex <= 0) return;
+    historyIndex--;
+    restoreHistorySnapshot(history[historyIndex]);
+    setStatus("元に戻しました (Undo)");
+  }
+
+  function redoCircuit() {
+    if (historyIndex >= history.length - 1) return;
+    historyIndex++;
+    restoreHistorySnapshot(history[historyIndex]);
+    setStatus("やり直しました (Redo)");
+  }
+
   function scheduleSave() {
     if (!readyToSave) return;
+    commitHistory();
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = null;
@@ -336,6 +404,7 @@
   }
 
   function createComponent(type, x, y, rot, overrides) {
+    const catItem = Catalog ? Catalog.getItem(type) : null;
     const base = {
       id: genId(type[0]),
       type,
@@ -344,31 +413,8 @@
       rot: rot || 0,
       label: ""
     };
-    if (type === "resistor") base.value = 1000;
-    else if (type === "capacitor") base.value = 1.5;
-    else if (type === "inductor") base.value = 200;
-    else if (type === "dc") base.value = 5;
-    else if (type === "ac") {
-      base.amp = 5;
-      base.freq = 100;
-      base.phase = 0;
-      base.offset = 0;
-      base.waveform = "sine";
-    } else if (type === "diode") {
-      base.vf = 0.7;
-    } else if (type === "led") {
-      base.vf = 2.0;
-      base.color = "#f43f5e";
-    } else if (type === "switch") {
-      base.closed = true;
-    } else if (type === "npn" || type === "pnp") {
-      base.beta = 100;
-    } else if (type === "clock") {
-      base.freq = 100;
-      base.amp = 5;
-    } else if (type === "logicIn") {
-      base.high = true;
-      base.amp = 5;
+    if (catItem && catItem.defaults) {
+      Object.assign(base, catItem.defaults);
     }
     return Object.assign(base, overrides || {});
   }
@@ -487,6 +533,40 @@
 
       addProbe("v", ac.id, "Vin (交流入力)");
       addProbe("v", r1.id, "Vout (整流出力)");
+    } else if (name === "full-wave") {
+      state.timePerDiv = 0.002;
+      const ac = createComponent("ac", cx - 180, cy, 90, { label: "Vin", amp: 6, freq: 100, waveform: "sine" });
+      // ブリッジ左レッグ（AC+）
+      const d1 = createComponent("diode", cx - 80, cy - 80, 270, { label: "D1", vf: 0.7 });
+      const d2 = createComponent("diode", cx - 80, cy + 40, 270, { label: "D2", vf: 0.7 });
+      // ブリッジ右レッグ（AC−）
+      const d3 = createComponent("diode", cx + 20, cy - 40, 270, { label: "D3", vf: 0.7 });
+      const d4 = createComponent("diode", cx + 20, cy + 80, 270, { label: "D4", vf: 0.7 });
+      // 負荷抵抗・GND
+      const rl = createComponent("resistor", cx + 140, cy, 90, { label: "RL", value: 1000 });
+      const gnd = createComponent("gnd", cx + 140, cy + 120, 0, { label: "GND" });
+      state.components.push(ac, d1, d2, d3, d4, rl, gnd);
+
+      // AC+ -> 左レッグ中点
+      addWire(cx - 180, cy - 40, cx - 80, cy - 40);
+      addWire(cx - 80, cy - 40, cx - 80, cy);
+      // AC− -> 下迂回 -> 右レッグ中点
+      addWire(cx - 180, cy + 40, cx - 180, cy + 160);
+      addWire(cx - 180, cy + 160, cx + 60, cy + 160);
+      addWire(cx + 60, cy + 160, cx + 60, cy + 40);
+      addWire(cx + 60, cy + 40, cx + 20, cy + 40);
+      addWire(cx + 20, cy + 40, cx + 20, cy);
+      // 上レール（出力+）
+      addWire(cx - 80, cy - 120, cx + 140, cy - 120);
+      addWire(cx + 20, cy - 80, cx + 20, cy - 120);
+      addWire(cx + 140, cy - 120, cx + 140, cy - 40);
+      // 下レール（出力− / GND）
+      addWire(cx - 80, cy + 80, cx - 80, cy + 120);
+      addWire(cx - 80, cy + 120, cx + 140, cy + 120);
+      addWire(cx + 140, cy + 40, cx + 140, cy + 120);
+
+      addProbe("v", ac.id, "Vin (交流入力)");
+      addProbe("v", rl.id, "Vout (全波整流出力)");
     } else if (name === "bjt-switch") {
       state.timePerDiv = 0.005;
       const vcc = createComponent("dc", cx - 180, cy, 90, { label: "Vcc", value: 5 });
@@ -494,16 +574,18 @@
       const rb = createComponent("resistor", cx - 20, cy + 20, 0, { label: "Rb", value: 1000 });
       const q1 = createComponent("npn", cx + 60, cy + 20, 0, { label: "Q1", beta: 100 });
       const rc = createComponent("resistor", cx + 80, cy - 60, 90, { label: "Rc", value: 220 });
-      const led = createComponent("led", cx + 80, cy - 120, 90, { label: "LED1", vf: 2.0, color: "#34d399" });
+      const led = createComponent("led", cx + 80, cy - 140, 90, { label: "LED1", vf: 2.0, color: "#34d399" });
       const gnd = createComponent("gnd", cx - 180, cy + 100, 0, { label: "GND" });
       state.components.push(vcc, sw, rb, q1, rc, led, gnd);
 
-      addWire(cx - 180, cy - 40, cx - 180, cy - 160);
-      addWire(cx - 180, cy - 160, cx + 80, cy - 160);
-      addWire(cx + 80, cy - 80, cx + 80, cy - 100);
-      addWire(cx - 180, cy - 160, cx - 180, cy + 20);
-      addWire(cx - 180, cy + 20, cx - 140, cy + 20);
-      addWire(cx - 60, cy + 20, cx - 60, cy + 20);
+      // Vcc(+) -> 上レール -> LED1アノード
+      addWire(cx - 180, cy - 40, cx - 180, cy - 180);
+      addWire(cx - 180, cy - 180, cx + 80, cy - 180);
+      // Vcc(+) -> SW1入力（電源を跨がずに左側を迂回）
+      addWire(cx - 180, cy - 40, cx - 220, cy - 40);
+      addWire(cx - 220, cy - 40, cx - 220, cy + 20);
+      addWire(cx - 220, cy + 20, cx - 140, cy + 20);
+      // GND ライン
       addWire(cx + 80, cy + 60, cx + 80, cy + 100);
       addWire(cx + 80, cy + 100, cx - 180, cy + 100);
       addWire(cx - 180, cy + 40, cx - 180, cy + 100);
@@ -762,6 +844,20 @@
         <label class="form-label">順方向電圧 Vf [V]</label>
         <input type="number" class="text-input mono" id="propVf" value="${c.vf}" min="0.1" max="5" step="0.1" />
       </div>`;
+      if (c.type === "led") {
+        fields += `
+        <div class="form-group">
+          <label class="form-label">LED 発光色</label>
+          <select class="select-input" id="propLedColor">
+            <option value="#34d399" ${(!c.color || c.color === "#34d399") ? "selected" : ""}>緑 (Green)</option>
+            <option value="#f43f5e" ${c.color === "#f43f5e" ? "selected" : ""}>赤 (Red)</option>
+            <option value="#38bdf8" ${c.color === "#38bdf8" ? "selected" : ""}>青 (Blue)</option>
+            <option value="#fbbf24" ${c.color === "#fbbf24" ? "selected" : ""}>黄 (Yellow)</option>
+            <option value="#fb923c" ${c.color === "#fb923c" ? "selected" : ""}>橙 (Orange)</option>
+            <option value="#f8fafc" ${c.color === "#f8fafc" ? "selected" : ""}>白 (White)</option>
+          </select>
+        </div>`;
+      }
     } else if (c.type === "npn" || c.type === "pnp") {
       fields += `
       <div class="form-group">
@@ -846,6 +942,13 @@
       linBtn.addEventListener("click", () => {
         c.high = !c.high;
         renderPropPanel();
+        scheduleSave();
+      });
+    }
+    const ledColorEl = document.getElementById("propLedColor");
+    if (ledColorEl) {
+      ledColorEl.addEventListener("change", (e) => {
+        c.color = e.target.value;
         scheduleSave();
       });
     }
@@ -1115,7 +1218,11 @@
       ctx.fill();
     } else if (c.type === "led") {
       const cv = sim.lastResults.compValues.get(c.id);
-      const isLit = cv && cv.i > 0.0005;
+      const current = cv ? cv.i : 0;
+      const isLit = current > 0.0002;
+      const brightness = isLit ? Math.min(1, Math.max(0.25, current / 0.015)) : 0;
+      const ledColor = c.color || "#34d399";
+
       ctx.strokeStyle = wireCol;
       ctx.beginPath();
       ctx.moveTo(-40, 0);
@@ -1126,14 +1233,27 @@
 
       if (isLit) {
         ctx.save();
-        ctx.fillStyle = "rgba(52, 211, 153, 0.28)";
+        // 電流に応じたラジアルグラデーション発光ハロー
+        const glowR = 26 + brightness * 24;
+        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, glowR);
+        grad.addColorStop(0, "rgba(255, 255, 255, " + (0.75 * brightness).toFixed(2) + ")");
+        grad.addColorStop(0.32, ledColor);
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalAlpha = 0.45 + 0.5 * brightness;
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.arc(0, 0, glowR, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
-      ctx.strokeStyle = stroke;
-      ctx.fillStyle = isLit ? (c.color || "#34d399") : getCssVar("--bg-surface", "#121a2a");
+
+      ctx.save();
+      if (isLit) {
+        ctx.shadowColor = ledColor;
+        ctx.shadowBlur = 12 + brightness * 16;
+      }
+      ctx.strokeStyle = isLit ? "#ffffff" : stroke;
+      ctx.fillStyle = isLit ? ledColor : getCssVar("--bg-surface", "#121a2a");
       ctx.beginPath();
       ctx.moveTo(-10, -11);
       ctx.lineTo(10, 0);
@@ -1145,13 +1265,23 @@
       ctx.moveTo(10, -12);
       ctx.lineTo(10, 12);
       ctx.stroke();
-      // 発光矢印
+      ctx.restore();
+
+      // 発光矢印（点灯時は明るく発光色）
       ctx.strokeStyle = isLit ? "#fde047" : getCssVar("--text-muted", "#6e81a0");
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = isLit ? 2.0 : 1.4;
       ctx.beginPath();
-      ctx.moveTo(-4, -14); ctx.lineTo(4, -22);
-      ctx.moveTo(3, -12); ctx.lineTo(11, -20);
+      ctx.moveTo(-4, -14); ctx.lineTo(5, -23);
+      ctx.moveTo(3, -12); ctx.lineTo(12, -21);
       ctx.stroke();
+      if (isLit) {
+        // 矢印先端
+        ctx.fillStyle = "#fde047";
+        ctx.beginPath();
+        ctx.arc(5, -23, 1.8, 0, Math.PI * 2);
+        ctx.arc(12, -21, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (c.type === "npn" || c.type === "pnp") {
       // 端子: B=(-40,0), C=(20,-40), E=(20,40)
       ctx.strokeStyle = wireCol;
@@ -1220,46 +1350,184 @@
         ctx.fillText(c.high ? "1" : "0", -2, 1);
       }
     } else if (Solver.isLogicGate(c.type)) {
-      const isNot = c.type === "gate_not";
+      const isSingle = Solver.isSingleInputGate(c.type);
+      const hasBubble = c.type === "gate_not" || c.type === "gate_nand" || c.type === "gate_nor" || c.type === "gate_xnor";
+      const isAnd = c.type === "gate_and" || c.type === "gate_nand";
+      const isOr = c.type === "gate_or" || c.type === "gate_nor";
+      const isXor = c.type === "gate_xor" || c.type === "gate_xnor";
+
       ctx.strokeStyle = wireCol;
       ctx.beginPath();
-      if (isNot) {
-        ctx.moveTo(-40, 0); ctx.lineTo(-22, 0);
+      if (isSingle) {
+        ctx.moveTo(-40, 0); ctx.lineTo(-18, 0);
       } else {
-        ctx.moveTo(-40, -20); ctx.lineTo(-22, -20);
-        ctx.moveTo(-40, 20); ctx.lineTo(-22, 20);
+        const inEnd = isAnd ? -20 : -14;
+        ctx.moveTo(-40, -20); ctx.lineTo(inEnd, -20);
+        ctx.moveTo(-40, 20); ctx.lineTo(inEnd, 20);
       }
-      ctx.moveTo(22, 0); ctx.lineTo(40, 0);
+      ctx.moveTo(hasBubble ? 26 : 18, 0);
+      ctx.lineTo(40, 0);
+      ctx.stroke();
+
+      ctx.strokeStyle = stroke;
+      ctx.fillStyle = getCssVar("--bg-surface-elevated", "#182338");
+      ctx.lineWidth = isSelected ? 2.8 : 2.1;
+
+      if (isSingle) {
+        // バッファ / NOT 三角形
+        ctx.beginPath();
+        ctx.moveTo(-18, -20);
+        ctx.lineTo(18, 0);
+        ctx.lineTo(-18, 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        if (c.type === "gate_schmitt") {
+          ctx.beginPath();
+          ctx.moveTo(-10, 4); ctx.lineTo(-4, 4); ctx.lineTo(-2, -4); ctx.lineTo(4, -4);
+          ctx.moveTo(-6, 4); ctx.lineTo(-4, -4);
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+      } else if (isAnd) {
+        // AND / NAND (D形)
+        ctx.beginPath();
+        ctx.moveTo(-20, -24);
+        ctx.lineTo(-2, -24);
+        ctx.arc(-2, 0, 24, -Math.PI / 2, Math.PI / 2, false);
+        ctx.lineTo(-20, 24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (isOr || isXor) {
+        // OR / NOR / XOR / XNOR (MIL曲線)
+        ctx.beginPath();
+        ctx.moveTo(-20, -24);
+        ctx.quadraticCurveTo(4, -24, 22, 0);
+        ctx.quadraticCurveTo(4, 24, -20, 24);
+        ctx.quadraticCurveTo(-8, 0, -20, -24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        if (isXor) {
+          ctx.beginPath();
+          ctx.moveTo(-26, -24);
+          ctx.quadraticCurveTo(-14, 0, -26, 24);
+          ctx.stroke();
+        }
+      }
+
+      if (hasBubble) {
+        ctx.beginPath();
+        ctx.arc(22, 0, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = getCssVar("--bg-surface", "#121a2a");
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (Solver.isFETType(c.type)) {
+      // MOSFET / JFET / GaN FET (G=(-40,0), D=(20,-40), S=(20,40))
+      ctx.strokeStyle = wireCol;
+      ctx.beginPath();
+      ctx.moveTo(-40, 0); ctx.lineTo(-10, 0);
+      ctx.moveTo(20, -40); ctx.lineTo(20, -14); ctx.lineTo(0, -14);
+      ctx.moveTo(20, 40); ctx.lineTo(20, 14); ctx.lineTo(0, 14);
+      ctx.stroke();
+
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-10, -16); ctx.lineTo(-10, 16);
+      ctx.moveTo(0, -18); ctx.lineTo(0, 18);
+      ctx.stroke();
+
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(4, 0, 24, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (Solver.isOpampLike(c.type)) {
+      // オペアンプ / コンパレータ 三角形
+      ctx.strokeStyle = wireCol;
+      ctx.beginPath();
+      ctx.moveTo(-40, -20); ctx.lineTo(-20, -20);
+      ctx.moveTo(-40, 20); ctx.lineTo(-20, 20);
+      ctx.moveTo(24, 0); ctx.lineTo(40, 0);
       ctx.stroke();
 
       ctx.strokeStyle = stroke;
       ctx.fillStyle = getCssVar("--bg-surface-elevated", "#182338");
       ctx.beginPath();
-      ctx.roundRect(-22, -26, 44, 52, 6);
+      ctx.moveTo(-20, -28);
+      ctx.lineTo(24, 0);
+      ctx.lineTo(-20, 28);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // 反転丸（NOT / NAND）
-      if (c.type === "gate_not" || c.type === "gate_nand") {
-        ctx.beginPath();
-        ctx.arc(26, 0, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = getCssVar("--bg-surface", "#121a2a");
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      const gateText = {
-        gate_not: "1",
-        gate_and: "&",
-        gate_or: "≥1",
-        gate_nand: "&",
-        gate_xor: "=1"
-      }[c.type] || "";
       ctx.fillStyle = getCssVar("--accent", "#38bdf8");
       ctx.font = "700 13px Consolas, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("+", -15, -11);
+      ctx.fillText("−", -15, 11);
+    } else if (Solver.isFlipFlop(c.type)) {
+      ctx.strokeStyle = wireCol;
+      ctx.beginPath();
+      ctx.moveTo(-40, -20); ctx.lineTo(-22, -20);
+      ctx.moveTo(-40, 20); ctx.lineTo(-22, 20);
+      ctx.moveTo(22, 0); ctx.lineTo(40, 0);
+      ctx.stroke();
+      ctx.strokeStyle = stroke;
+      ctx.fillStyle = getCssVar("--bg-surface-elevated", "#182338");
+      ctx.beginPath();
+      ctx.roundRect(-22, -28, 44, 56, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = getCssVar("--accent", "#38bdf8");
+      ctx.font = "700 11px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(gateText, 0, 1);
+      ctx.fillText(c.type.replace("ff_", "").toUpperCase(), 0, 0);
+    } else if (Solver.isVoltageSourceType(c.type) || c.type === "dc_current") {
+      // 拡張電源・信号源フォールバック
+      ctx.strokeStyle = wireCol;
+      ctx.beginPath();
+      ctx.moveTo(-40, 0); ctx.lineTo(-19, 0);
+      ctx.moveTo(19, 0); ctx.lineTo(40, 0);
+      ctx.stroke();
+      ctx.strokeStyle = getCssVar("--trace-2", "#fbbf24");
+      ctx.fillStyle = getCssVar("--bg-surface", "#121a2a");
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      const sym = (Catalog && Catalog.getItem(c.type) ? Catalog.getItem(c.type).sym : "V");
+      ctx.fillStyle = getCssVar("--text-primary", "#eef3fb");
+      ctx.font = "700 10px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(sym.slice(0, 4), 0, 1);
+    } else if (c.type !== "gnd" && c.type !== "resistor" && c.type !== "capacitor" && c.type !== "inductor" && c.type !== "diode" && c.type !== "dc" && c.type !== "ac" && c.type !== "switch" && c.type !== "led" && c.type !== "npn" && c.type !== "pnp" && c.type !== "clock" && c.type !== "logicIn") {
+      // その他カタログ素子の汎用シンボルボックス
+      const terms = Solver.getTerminalCoords(c, GRID);
+      ctx.strokeStyle = wireCol;
+      if (terms.length >= 2) {
+        ctx.beginPath();
+        ctx.moveTo(-40, 0); ctx.lineTo(-20, 0);
+        ctx.moveTo(20, 0); ctx.lineTo(40, 0);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = stroke;
+      ctx.fillStyle = getCssVar("--bg-surface-elevated", "#182338");
+      ctx.beginPath();
+      ctx.roundRect(-20, -14, 40, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+      const sym = (Catalog && Catalog.getItem(c.type) ? Catalog.getItem(c.type).sym : c.type.slice(0, 4));
+      ctx.fillStyle = getCssVar("--accent", "#38bdf8");
+      ctx.font = "700 10px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(sym.slice(0, 4), 0, 1);
     }
 
     ctx.restore();
@@ -1527,7 +1795,66 @@
       ctx.restore();
     });
 
-    if (state.scopeCursorX != null && state.scopeCursorX >= padL && state.scopeCursorX <= padL + pw) {
+    // ドラッグ可能な A / B デュアルカーソル（カーソル測定モード）
+    if (state.scopeCursorMode) {
+      const drawOneCursor = (frac, label, color) => {
+        const cx = padL + Math.max(0, Math.min(1, frac)) * pw;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(cx, padT);
+        ctx.lineTo(cx, padT + ph);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // 上部ハンドル
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(cx - 10, padT - 1, 20, 16, 4);
+        ctx.fill();
+        ctx.fillStyle = "#0b101b";
+        ctx.font = "700 10px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, cx, padT + 7);
+        ctx.restore();
+
+        // 波形との交点ドット
+        const targetT = tStart + Math.max(0, Math.min(1, frac)) * windowSec;
+        const near = findNearestSample(targetT);
+        if (near) {
+          state.probes.forEach((p, idx) => {
+            const val = near.values[idx];
+            if (!Number.isFinite(val)) return;
+            const scale = p.kind === "v" ? maxV : maxI;
+            const py = midY - (val / scale) * (ph * 0.48);
+            ctx.save();
+            ctx.fillStyle = p.color;
+            ctx.strokeStyle = "#0b101b";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(cx, py, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          });
+        }
+      };
+
+      drawOneCursor(state.scopeCursorA, "A", "#38bdf8");
+      drawOneCursor(state.scopeCursorB, "B", "#fbbf24");
+
+      // A-B 間の薄いハイライト帯
+      const xA = padL + state.scopeCursorA * pw;
+      const xB = padL + state.scopeCursorB * pw;
+      ctx.save();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
+      ctx.fillRect(Math.min(xA, xB), padT, Math.abs(xB - xA), ph);
+      ctx.restore();
+    }
+
+    if (state.scopeCursorX != null && state.scopeCursorX >= padL && state.scopeCursorX <= padL + pw && !state.draggingScopeCursor) {
       const cx = state.scopeCursorX;
       ctx.save();
       ctx.strokeStyle = "rgba(255,255,255,0.45)";
@@ -1564,29 +1891,97 @@
     }
   }
 
+  function findNearestSample(targetT) {
+    let nearest = null;
+    let bestDt = Infinity;
+    for (const s of state.scopeSamples) {
+      const dt = Math.abs(s.t - targetT);
+      if (dt < bestDt) {
+        bestDt = dt;
+        nearest = s;
+      }
+    }
+    return nearest;
+  }
+
   function renderScopeReadout() {
     if (!els.scopeReadoutBar) return;
     if (state.probes.length === 0) {
       els.scopeReadoutBar.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);padding:4px">プローブが未接続です。左パネルの「電圧プローブ」または「電流プローブ」で素子をクリックしてください。</div>`;
+      if (els.scopeMeasureBar) els.scopeMeasureBar.classList.add("hidden");
       return;
     }
     const windowSec = state.timePerDiv * SCOPE_DIVS_X;
-    const tStart = sim.time - windowSec;
-    const recent = state.scopeSamples.filter((s) => s.t >= tStart);
+    const tEnd = Math.max(windowSec, sim.time - state.scopePanOffsetSec);
+    const tStart = tEnd - windowSec;
+    const recent = state.scopeSamples.filter((s) => s.t >= tStart && s.t <= tEnd);
+
+    // カーソル測定バー更新
+    if (els.scopeMeasureBar) {
+      if (state.scopeCursorMode) {
+        els.scopeMeasureBar.classList.remove("hidden");
+        const tA = tStart + state.scopeCursorA * windowSec;
+        const tB = tStart + state.scopeCursorB * windowSec;
+        const dt = Math.abs(tB - tA);
+        const freq = dt > 1e-9 ? 1 / dt : NaN;
+        const sA = findNearestSample(tA);
+        const sB = findNearestSample(tB);
+
+        const pills = [
+          `<span class="m-pill cur-a"><strong style="color:#38bdf8">A</strong> ${(tA * 1000).toFixed(2)} ms</span>`,
+          `<span class="m-pill cur-b"><strong style="color:#fbbf24">B</strong> ${(tB * 1000).toFixed(2)} ms</span>`,
+          `<span class="m-pill diff"><strong>Δt</strong> ${(dt * 1000).toFixed(2)} ms</span>`,
+          `<span class="m-pill diff"><strong>1/Δt</strong> ${Number.isFinite(freq) ? (freq >= 1000 ? (freq / 1000).toFixed(2) + " kHz" : freq.toFixed(1) + " Hz") : "—"}</span>`
+        ];
+
+        state.probes.forEach((p, idx) => {
+          const vA = sA ? sA.values[idx] : NaN;
+          const vB = sB ? sB.values[idx] : NaN;
+          const dV = Number.isFinite(vA) && Number.isFinite(vB) ? vB - vA : NaN;
+          const unit = p.kind === "v" ? "V" : "mA";
+          pills.push(
+            `<span class="m-pill" style="border-left:3px solid ${p.color}"><strong>CH${p.ch} Δ${p.kind === "v" ? "V" : "I"}</strong> ${Number.isFinite(dV) ? (dV >= 0 ? "+" : "") + dV.toFixed(2) : "—"} ${unit} <span style="color:var(--text-muted)">(${Number.isFinite(vA) ? vA.toFixed(2) : "—"}→${Number.isFinite(vB) ? vB.toFixed(2) : "—"})</span></span>`
+          );
+        });
+
+        // 2波形以上あり両方とも電圧なら、同一時刻での2波形差（CH1 - CH2）も表示
+        if (state.probes.length >= 2 && state.probes[0].kind === "v" && state.probes[1].kind === "v") {
+          const diffA = sA && Number.isFinite(sA.values[0]) && Number.isFinite(sA.values[1]) ? sA.values[0] - sA.values[1] : NaN;
+          const diffB = sB && Number.isFinite(sB.values[0]) && Number.isFinite(sB.values[1]) ? sB.values[0] - sB.values[1] : NaN;
+          let maxDiff = 0;
+          for (const s of recent) {
+            if (Number.isFinite(s.values[0]) && Number.isFinite(s.values[1])) {
+              const d = Math.abs(s.values[0] - s.values[1]);
+              if (d > maxDiff) maxDiff = d;
+            }
+          }
+          pills.push(
+            `<span class="m-pill diff"><strong>CH1−CH2</strong> A:${Number.isFinite(diffA) ? diffA.toFixed(2) : "—"}V / B:${Number.isFinite(diffB) ? diffB.toFixed(2) : "—"}V / 最大差:${maxDiff.toFixed(2)}V</span>`
+          );
+        }
+
+        els.scopeMeasureBar.innerHTML = pills.join("");
+      } else {
+        els.scopeMeasureBar.classList.add("hidden");
+      }
+    }
 
     els.scopeReadoutBar.innerHTML = state.probes
       .map((p, idx) => {
-        let last = NaN, min = Infinity, max = -Infinity, sumSq = 0, cnt = 0;
+        let last = NaN, min = Infinity, max = -Infinity, sumSq = 0, sum = 0, cnt = 0;
         for (const s of recent) {
           const v = s.values[idx];
           if (!Number.isFinite(v)) continue;
           last = v;
           if (v < min) min = v;
           if (v > max) max = v;
+          sum += v;
           sumSq += v * v;
           cnt++;
         }
         const rms = cnt > 0 ? Math.sqrt(sumSq / cnt) : NaN;
+        const avg = cnt > 0 ? sum / cnt : NaN;
+        const vpp = cnt > 0 ? max - min : NaN;
         const unit = p.kind === "v" ? "V" : "mA";
         return `
         <div class="ch-card" style="border-left-color:${p.color}">
@@ -1594,7 +1989,8 @@
             <span>CH${p.ch} ${p.label}</span>
           </div>
           <div class="ch-card-val">${Number.isFinite(last) ? last.toFixed(2) : "—"} ${unit}</div>
-          <div class="ch-card-stats">RMS: ${Number.isFinite(rms) ? rms.toFixed(2) : "—"} / Max: ${cnt ? max.toFixed(2) : "—"} / Min: ${cnt ? min.toFixed(2) : "—"}</div>
+          <div class="ch-card-stats">Vpp: ${cnt ? vpp.toFixed(2) : "—"} / RMS: ${Number.isFinite(rms) ? rms.toFixed(2) : "—"} / Avg: ${Number.isFinite(avg) ? avg.toFixed(2) : "—"}</div>
+          <div class="ch-card-stats">Max: ${cnt ? max.toFixed(2) : "—"} / Min: ${cnt ? min.toFixed(2) : "—"}</div>
         </div>`;
       })
       .join("");
@@ -1695,6 +2091,8 @@
       setStatus("シミュレーション状態をリセットしました");
     });
 
+    if (els.btnCircuitUndo) els.btnCircuitUndo.addEventListener("click", undoCircuit);
+    if (els.btnCircuitRedo) els.btnCircuitRedo.addEventListener("click", redoCircuit);
     els.btnRotateComp.addEventListener("click", rotateCurrent);
     els.btnDeleteSelected.addEventListener("click", deleteSelected);
     els.btnClearCircuit.addEventListener("click", () => {
@@ -2022,6 +2420,49 @@
       { passive: false }
     );
 
+    // カーソル測定モード ON/OFF
+    if (els.btnScopeCursorMode) {
+      els.btnScopeCursorMode.addEventListener("click", () => {
+        state.scopeCursorMode = !state.scopeCursorMode;
+        els.btnScopeCursorMode.classList.toggle("active", state.scopeCursorMode);
+        els.btnScopeCursorMode.classList.toggle("btn-primary", state.scopeCursorMode);
+        els.btnScopeCursorMode.classList.toggle("btn-secondary", !state.scopeCursorMode);
+        renderScopeReadout();
+      });
+    }
+
+    // オシロスコープ：A / B カーソルのドラッグ移動
+    const scopePosToFrac = (screenX) => {
+      const padL = 44, padR = 12;
+      const pw = Math.max(10, sWidth - padL - padR);
+      return Math.max(0, Math.min(1, (screenX - padL) / pw));
+    };
+
+    els.scopeCanvas.addEventListener("pointerdown", (e) => {
+      if (!state.scopeCursorMode) return;
+      const pos = getScreenPos(e, els.scopeCanvas);
+      const frac = scopePosToFrac(pos.x);
+      const dA = Math.abs(frac - state.scopeCursorA);
+      const dB = Math.abs(frac - state.scopeCursorB);
+      state.draggingScopeCursor = dA <= dB ? "A" : "B";
+      if (state.draggingScopeCursor === "A") state.scopeCursorA = frac;
+      else state.scopeCursorB = frac;
+      renderScopeReadout();
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!state.draggingScopeCursor) return;
+      const pos = getScreenPos(e, els.scopeCanvas);
+      const frac = scopePosToFrac(pos.x);
+      if (state.draggingScopeCursor === "A") state.scopeCursorA = frac;
+      else state.scopeCursorB = frac;
+      renderScopeReadout();
+    });
+
+    window.addEventListener("pointerup", () => {
+      state.draggingScopeCursor = null;
+    });
+
     // オシロスコープカーソル
     els.scopeCanvas.addEventListener("pointermove", (e) => {
       const pos = getScreenPos(e, els.scopeCanvas);
@@ -2036,6 +2477,17 @@
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
 
+      if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault();
+        if (e.shiftKey) redoCircuit();
+        else undoCircuit();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y")) {
+        e.preventDefault();
+        redoCircuit();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) {
         e.preventDefault();
         state.components.forEach((c) => state.selectedCompIds.add(c.id));
@@ -2179,11 +2631,83 @@
     requestAnimationFrame(tick);
   }
 
+  function setMobileTab(tab) {
+    if (!els.circuitWorkspace) return;
+    els.circuitWorkspace.classList.remove(
+      "mobile-tab-circuit",
+      "mobile-tab-scope",
+      "mobile-tab-parts",
+      "mobile-tab-props"
+    );
+    els.circuitWorkspace.classList.add(`mobile-tab-${tab}`);
+    document.querySelectorAll(".m-tab-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-mtab") === tab);
+    });
+    // レイアウト反映後にキャンバスサイズを再計算
+    requestAnimationFrame(resizeCanvases);
+  }
+
+  function setupMobileTabs() {
+    document.querySelectorAll(".m-tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setMobileTab(btn.getAttribute("data-mtab"));
+      });
+    });
+  }
+
+  // 10カテゴリ素子パレット動的生成＋検索フィルタ
+  function buildPartCatalog(filterText) {
+    if (!els.partCatalogContainer || !Catalog) return;
+    const q = String(filterText || "").trim().toLowerCase();
+    els.partCatalogContainer.innerHTML = "";
+
+    for (const cat of Catalog.CATEGORIES) {
+      const items = q
+        ? cat.items.filter((it) => it.name.toLowerCase().includes(q) || it.type.toLowerCase().includes(q) || it.sym.toLowerCase().includes(q))
+        : cat.items;
+      if (items.length === 0) continue;
+
+      const details = document.createElement("details");
+      details.className = "part-cat";
+      if (q || cat.open) details.open = true;
+
+      const summary = document.createElement("summary");
+      summary.textContent = `${cat.title} (${items.length})`;
+      details.appendChild(summary);
+
+      const grid = document.createElement("div");
+      grid.className = "part-grid";
+      for (const it of items) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "part-btn" + (state.tool === "place" && state.placePart === it.type ? " active" : "");
+        btn.setAttribute("data-part", it.type);
+        btn.innerHTML = `<span class="part-sym">${it.sym}</span><span class="part-name">${it.name}</span>`;
+        btn.addEventListener("click", () => {
+          state.tool = "place";
+          state.placePart = it.type;
+          state.wiringStart = null;
+          state.selectBox = null;
+          updateToolUI();
+          if (window.innerWidth <= 860) setMobileTab("circuit");
+        });
+        grid.appendChild(btn);
+      }
+      details.appendChild(grid);
+      els.partCatalogContainer.appendChild(details);
+    }
+  }
+
   // 初期化
   function init() {
     initTheme();
+    buildPartCatalog("");
+    if (els.inpPartSearch) {
+      els.inpPartSearch.addEventListener("input", (e) => buildPartCatalog(e.target.value));
+    }
     applyLayout();
     setupSplitters();
+    setupMobileTabs();
     setupEvents();
     updateToolUI();
     updateZoomLabel();
@@ -2193,7 +2717,8 @@
       loadPreset("rc-lowpass");
     }
     readyToSave = true;
-    scheduleSave();
+    commitHistory();
+    saveCircuitState();
     requestAnimationFrame(tick);
   }
 
