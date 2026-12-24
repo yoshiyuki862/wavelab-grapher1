@@ -743,22 +743,49 @@
 
 @media (max-width: 860px) {
   .topbar {
-    padding: 6px 10px;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 6px 8px;
     gap: 6px;
+  }
+  .brand {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .brand-title {
+    font-size: 14px;
   }
   .brand-sub {
     display: none;
   }
   .topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 5px;
-    overflow-x: auto;
-    flex-wrap: nowrap;
-    max-width: 100%;
-    padding-bottom: 2px;
+    width: 100%;
+    overflow: visible;
+  }
+  .topbar-actions .btn {
+    padding: 5px 8px;
+    font-size: 11.5px;
+    height: 30px;
+    white-space: nowrap;
+  }
+  .topbar-actions .btn-icon {
+    width: 30px;
+    height: 30px;
+    padding: 0;
   }
   .topbar-actions .divider-v,
   .topbar-actions .toggle-chip {
     display: none;
+  }
+  .topbar-actions .theme-select {
+    font-size: 11.5px;
+    padding: 3px 6px;
+    height: 30px;
   }
 
   .circuit-workspace {
@@ -779,17 +806,40 @@
   .circuit-canvas-pane,
   .scope-pane {
     display: none;
-    flex: 1;
     min-height: 0;
     width: 100%;
     border: none;
   }
 
-  /* 回路タブ: 回路キャンバスのみ全画面表示 */
-  .circuit-workspace.mobile-tab-circuit .circuit-center,
+  /* 回路タブ: 上半分 = 回路キャンバス / 下半分 = 素子選択パネル */
+  .circuit-workspace.mobile-tab-circuit .circuit-center {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 52%;
+    order: 1;
+    min-height: 0;
+  }
   .circuit-workspace.mobile-tab-circuit .circuit-canvas-pane {
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    border-bottom: 2px solid var(--border-strong);
+  }
+  .circuit-workspace.mobile-tab-circuit .circuit-sidebar-left {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 48%;
+    order: 2;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .circuit-sidebar-left .panel-scroll,
+  .circuit-sidebar-right .panel-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   /* オシロタブ: オシロスコープのみ全画面表示 */
@@ -797,18 +847,21 @@
   .circuit-workspace.mobile-tab-scope .scope-pane {
     display: flex;
     flex-direction: column;
+    flex: 1;
   }
 
   /* 素子タブ: 10カテゴリ素子ライブラリのみ全画面表示 */
   .circuit-workspace.mobile-tab-parts .circuit-sidebar-left {
     display: flex;
     flex-direction: column;
+    flex: 1;
   }
 
   /* 設定タブ: プロパティ・プローブ・演算設定のみ全画面表示 */
   .circuit-workspace.mobile-tab-props .circuit-sidebar-right {
     display: flex;
     flex-direction: column;
+    flex: 1;
   }
 
   .circuit-mobile-tabs {
