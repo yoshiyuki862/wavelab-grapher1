@@ -1606,6 +1606,7 @@
       curveHover: state.curveHover,
       pinnedPoints: state.pinnedPoints
     });
+    scheduleGrapherSave();
   }
 
   function getExportDimensions() {
@@ -2693,18 +2694,131 @@
     }
   };
 
+  // =========================================================================
+  // 状態自動保存・復元（電気回路シミュレータとの行き来でも状態を維持）
+  // =========================================================================
+  const GRAPHER_STORAGE_KEY = "wavelab_grapher_state_v1";
+  let grapherSaveTimer = null;
+  let grapherReadyToSave = false;
+
+  function saveGrapherState() {
+    if (!grapherReadyToSave) return;
+    try {
+      const payload = {
+        v: 1,
+        items: JSON.parse(captureSnapshot()),
+        dataSeries: state.dataSeries.map(function (ds) {
+          return Object.assign({}, ds, {
+            xs: Array.isArray(ds.xs) ? ds.xs : Array.from(ds.xs || []),
+            ys: Array.isArray(ds.ys) ? ds.ys : Array.from(ds.ys || [])
+          });
+        }),
+        settings: {
+          title: els.inpGraphTitle.value,
+          subtitle: els.inpGraphSubtitle.value,
+          xLabel: els.inpXLabel.value,
+          yLabel: els.inpYLabel.value,
+          legendPos: els.selLegendPos.value,
+          fontSize: els.selFontSize.value,
+          axisLabelScale: els.selAxisLabelScale.value,
+          xMin: els.inpXMin.value,
+          xMax: els.inpXMax.value,
+          xStep: els.inpXStep.value,
+          xMinor: els.selXMinor.value,
+          yMin: els.inpYMin.value,
+          yMax: els.inpYMax.value,
+          yStep: els.inpYStep.value,
+          yMinor: els.selYMinor.value,
+          axisStyle: els.selAxisStyle.value,
+          majorGrid: els.chkMajorGrid.checked,
+          minorGrid: els.chkMinorGrid.checked,
+          tickLabels: els.chkTickLabels.checked,
+          featurePoints: els.chkFeaturePoints.checked,
+          exportBg: els.selExportBg ? els.selExportBg.value : "light",
+          exportSize: els.selExportSize ? els.selExportSize.value : "1200x800"
+        }
+      };
+      localStorage.setItem(GRAPHER_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function scheduleGrapherSave() {
+    if (!grapherReadyToSave) return;
+    if (grapherSaveTimer) clearTimeout(grapherSaveTimer);
+    grapherSaveTimer = setTimeout(function () {
+      grapherSaveTimer = null;
+      saveGrapherState();
+    }, 220);
+  }
+
+  function restoreGrapherState() {
+    try {
+      const raw = localStorage.getItem(GRAPHER_STORAGE_KEY);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.items) || data.items.length === 0) return false;
+
+      if (data.settings) {
+        const s = data.settings;
+        if (typeof s.title === "string") els.inpGraphTitle.value = s.title;
+        if (typeof s.subtitle === "string") els.inpGraphSubtitle.value = s.subtitle;
+        if (typeof s.xLabel === "string") els.inpXLabel.value = s.xLabel;
+        if (typeof s.yLabel === "string") els.inpYLabel.value = s.yLabel;
+        if (typeof s.legendPos === "string") els.selLegendPos.value = s.legendPos;
+        if (typeof s.fontSize === "string") els.selFontSize.value = s.fontSize;
+        if (typeof s.axisLabelScale === "string") els.selAxisLabelScale.value = s.axisLabelScale;
+        if (typeof s.xMin === "string") els.inpXMin.value = s.xMin;
+        if (typeof s.xMax === "string") els.inpXMax.value = s.xMax;
+        if (typeof s.xStep === "string") els.inpXStep.value = s.xStep;
+        if (typeof s.xMinor === "string") els.selXMinor.value = s.xMinor;
+        if (typeof s.yMin === "string") els.inpYMin.value = s.yMin;
+        if (typeof s.yMax === "string") els.inpYMax.value = s.yMax;
+        if (typeof s.yStep === "string") els.inpYStep.value = s.yStep;
+        if (typeof s.yMinor === "string") els.selYMinor.value = s.yMinor;
+        if (typeof s.axisStyle === "string") els.selAxisStyle.value = s.axisStyle;
+        if (typeof s.majorGrid === "boolean") els.chkMajorGrid.checked = s.majorGrid;
+        if (typeof s.minorGrid === "boolean") els.chkMinorGrid.checked = s.minorGrid;
+        if (typeof s.tickLabels === "boolean") els.chkTickLabels.checked = s.tickLabels;
+        if (typeof s.featurePoints === "boolean") els.chkFeaturePoints.checked = s.featurePoints;
+        if (els.selExportBg && typeof s.exportBg === "string") els.selExportBg.value = s.exportBg;
+        if (els.selExportSize && typeof s.exportSize === "string") els.selExportSize.value = s.exportSize;
+      }
+
+      if (Array.isArray(data.dataSeries)) {
+        state.dataSeries = data.dataSeries;
+      }
+
+      state.isRestoringHistory = true;
+      data.items.forEach(function (it) {
+        addExpressionRow(it, null, false);
+      });
+      state.isRestoringHistory = false;
+      return true;
+    } catch (_) {
+      state.isRestoringHistory = false;
+      return false;
+    }
+  }
+
   renderKeypadTab("basic");
   buildSampleMenu();
   bindUIEvents();
   bindCanvasInteractions();
   initTheme();
 
-  // 初期表示：括弧省略・文字間の積省略・肩付き指数表示がひと目でわかる初期セット
-  state.isRestoringHistory = true;
-  addExpressionRow({ raw: "sin x", color: TRACE_COLORS[0] }, null, false);
-  addExpressionRow({ raw: "e^(-0.2x) sin(ax)", color: TRACE_COLORS[1] }, null, false);
-  addExpressionRow({ raw: "a = 3", sliderMin: 0.5, sliderMax: 8, sliderStep: 0.1 }, null, false);
-  state.isRestoringHistory = false;
+  // 前回の状態が保存されていれば復元、なければ初期サンプルセットを読み込む
+  const restored = restoreGrapherState();
+  if (!restored) {
+    state.isRestoringHistory = true;
+    addExpressionRow({ raw: "sin x", color: TRACE_COLORS[0] }, null, false);
+    addExpressionRow({ raw: "e^(-0.2x) sin(ax)", color: TRACE_COLORS[1] }, null, false);
+    addExpressionRow({ raw: "a = 3", sliderMin: 0.5, sliderMax: 8, sliderStep: 0.1 }, null, false);
+    state.isRestoringHistory = false;
+  }
+  grapherReadyToSave = true;
   compileAllAndRender();
   commitHistorySnapshot();
+
+  window.addEventListener("pagehide", saveGrapherState);
+  window.addEventListener("beforeunload", saveGrapherState);
 })();

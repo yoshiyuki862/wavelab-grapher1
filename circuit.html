@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="WaveLab Circuit" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b101b'/%3E%3Cpath d='M4 16h6l3-6 4 12 3-6h8' stroke='%23fbbf24' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <title>WaveLab Circuit — 電気回路シミュレータ & 疑似オシロスコープ</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/circuit.css" />
+</head>
+<body>
+  <div class="app-shell circuit-shell">
+    <!-- トップバー（WaveLab Grapher と統一デザイン） -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+            <rect x="2" y="2" width="28" height="28" rx="7" stroke="currentColor" stroke-width="2" opacity="0.35"/>
+            <path d="M5 16h5l2.5-6 3.5 12 3-6h8" stroke="var(--trace-2)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">WaveLab <span class="brand-badge circuit-badge">CIRCUIT</span> <span class="brand-sub">電気回路シミュレータ</span></h1>
+        </div>
+        <nav class="app-switcher" aria-label="ツール切替">
+          <a href="index.html" class="app-switch-link">📈 グラフ解析</a>
+          <a href="circuit.html" class="app-switch-link active" aria-current="page">⚡ 電気回路</a>
+        </nav>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnRunToggle" class="btn btn-primary" title="シミュレーションの実行 / 一時停止 (Space)">
+          <span id="runIcon">⏸</span>
+          <span id="runLabel">一時停止</span>
+        </button>
+        <button id="btnResetSim" class="btn btn-secondary" title="時間とコンデンサ・コイルの状態を0にリセット">
+          <span>↺ リセット</span>
+        </button>
+
+        <div class="divider-v"></div>
+
+        <button id="btnRotateComp" class="btn btn-ghost" title="選択中の素子を90°回転 (Rキー)">
+          <span>↻ 回転 (R)</span>
+        </button>
+        <button id="btnDeleteSelected" class="btn btn-ghost" title="選択中の素子・ワイヤーを削除 (Delete)">
+          <span>🗑 削除</span>
+        </button>
+        <button id="btnClearCircuit" class="btn btn-ghost" title="キャンバス上のすべての素子・配線を消去">
+          <span>全消去</span>
+        </button>
+
+        <div class="divider-v"></div>
+
+        <label class="toggle-chip" title="電流の流れる向きをアニメーション表示">
+          <input type="checkbox" id="chkShowCurrent" checked />
+          <span>電流アニメ</span>
+        </label>
+        <label class="toggle-chip" title="ノード電圧を色で可視化">
+          <input type="checkbox" id="chkShowVoltageColor" checked />
+          <span>電位カラー</span>
+        </label>
+
+        <div class="theme-picker-wrap" title="全体のデザインテーマを選択">
+          <span class="theme-picker-icon" aria-hidden="true">🎨</span>
+          <select id="selTheme" class="theme-select" aria-label="デザインテーマ選択">
+            <option value="dark">ダーク（標準）</option>
+            <option value="light">ライト（白背景）</option>
+            <option value="midnight">ミッドナイト（藍）</option>
+            <option value="paper">ペーパー（方眼ノート）</option>
+            <option value="forest">フォレスト（深緑）</option>
+            <option value="sunset">サンセット（暖色）</option>
+          </select>
+        </div>
+      </div>
+    </header>
+
+    <!-- メイン3ペイン -->
+    <div class="circuit-workspace" id="circuitWorkspace">
+      <!-- 左パネル：ツール＆素子パレット＋プリセット -->
+      <aside class="circuit-sidebar-left" id="sidebarLeft">
+        <div class="panel-scroll">
+          <section class="c-section">
+            <h2 class="c-heading">操作ツール</h2>
+            <div class="tool-grid">
+              <button type="button" class="tool-btn active" data-tool="select" title="素子やワイヤーの選択・範囲選択・移動 (V)">
+                <span class="tool-icon">🖱</span><span>選択 / 移動</span>
+              </button>
+              <button type="button" class="tool-btn" data-tool="pan" title="画面をドラッグして移動 (H / 中・右ドラッグでも可)">
+                <span class="tool-icon">✋</span><span>画面移動 (Pan)</span>
+              </button>
+              <button type="button" class="tool-btn" data-tool="wire" title="端子やグリッド点をつないで配線 (W)">
+                <span class="tool-icon">╱</span><span>導線 (Wire)</span>
+              </button>
+              <button type="button" class="tool-btn" data-tool="probeV" title="クリックした素子/端子に電圧プローブを接続">
+                <span class="tool-icon" style="color:var(--trace-1)">●</span><span>電圧プローブ</span>
+              </button>
+              <button type="button" class="tool-btn" data-tool="probeI" title="クリックした素子に電流プローブを接続">
+                <span class="tool-icon" style="color:var(--trace-2)">⇄</span><span>電流プローブ</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="c-section">
+            <h2 class="c-heading">基本素子 <span class="c-hint">クリック後キャンバスへ</span></h2>
+            <div class="part-grid">
+              <button type="button" class="part-btn" data-part="resistor">
+                <span class="part-sym">▭</span>
+                <span class="part-name">抵抗 (R)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="capacitor">
+                <span class="part-sym">╢╟</span>
+                <span class="part-name">コンデンサ (C)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="inductor">
+                <span class="part-sym">∿</span>
+                <span class="part-name">コイル (L)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="diode">
+                <span class="part-sym">▷|</span>
+                <span class="part-name">ダイオード (D)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="led">
+                <span class="part-sym" style="color:#f43f5e">◉</span>
+                <span class="part-name">LED</span>
+              </button>
+              <button type="button" class="part-btn" data-part="switch">
+                <span class="part-sym">_/</span>
+                <span class="part-name">スイッチ (SW)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="dc">
+                <span class="part-sym">⎓</span>
+                <span class="part-name">直流電源 (DC)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="ac">
+                <span class="part-sym">∿V</span>
+                <span class="part-name">交流電源 (AC)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="gnd">
+                <span class="part-sym">⏚</span>
+                <span class="part-name">アース (GND)</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="c-section">
+            <h2 class="c-heading">トランジスタ・論理回路</h2>
+            <div class="part-grid">
+              <button type="button" class="part-btn" data-part="npn">
+                <span class="part-sym">NPN</span>
+                <span class="part-name">NPNトランジスタ</span>
+              </button>
+              <button type="button" class="part-btn" data-part="pnp">
+                <span class="part-sym">PNP</span>
+                <span class="part-name">PNPトランジスタ</span>
+              </button>
+              <button type="button" class="part-btn" data-part="clock">
+                <span class="part-sym">⊓⊔</span>
+                <span class="part-name">クロック (CLK)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="logicIn">
+                <span class="part-sym">0/1</span>
+                <span class="part-name">論理入力 (SW)</span>
+              </button>
+              <button type="button" class="part-btn" data-part="gate_not">
+                <span class="part-sym">▷○</span>
+                <span class="part-name">NOT ゲート</span>
+              </button>
+              <button type="button" class="part-btn" data-part="gate_and">
+                <span class="part-sym">&amp;</span>
+                <span class="part-name">AND ゲート</span>
+              </button>
+              <button type="button" class="part-btn" data-part="gate_or">
+                <span class="part-sym">≥1</span>
+                <span class="part-name">OR ゲート</span>
+              </button>
+              <button type="button" class="part-btn" data-part="gate_nand">
+                <span class="part-sym">&amp;○</span>
+                <span class="part-name">NAND ゲート</span>
+              </button>
+              <button type="button" class="part-btn" data-part="gate_xor">
+                <span class="part-sym">=1</span>
+                <span class="part-name">XOR ゲート</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="c-section">
+            <h2 class="c-heading">プリセット回路</h2>
+            <div class="preset-list">
+              <button type="button" class="preset-btn" data-preset="rc-lowpass">
+                <strong>RC ローパスフィルタ</strong>
+                <span>正弦波入力・入出力電圧の位相差</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="bjt-switch">
+                <strong>NPNトランジスタ LED駆動</strong>
+                <span>ベース電流でLEDの点灯を制御</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="logic-demo">
+                <strong>論理回路 (AND + NOT)</strong>
+                <span>クロックと0/1入力で波形確認</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="rc-step">
+                <strong>RC 充放電回路</strong>
+                <span>スイッチ操作で充電・放電カーブ観測</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="rlc-series">
+                <strong>RLC 直列回路</strong>
+                <span>矩形波に対する減衰振動応答</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="half-wave">
+                <strong>半波整流回路</strong>
+                <span>ダイオードによる整流波形を観測</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="divider">
+                <strong>分圧回路 (DC)</strong>
+                <span>抵抗比による電圧分割と電流確認</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="c-section">
+            <h2 class="c-heading">クイック操作ヒント</h2>
+            <ul class="hint-list">
+              <li>空白を左ドラッグでまとめて範囲選択 → <code>Delete</code> で削除</li>
+              <li>ホイールで拡大縮小、右/中ドラッグ（または ✋/<code>Space</code>）で移動</li>
+              <li>端子からドラッグでそのまま配線できます</li>
+              <li><code>R</code> キーで配置中・選択中の素子を90°回転</li>
+              <li>スイッチはクリックで ON / OFF 切替</li>
+              <li><code>Ctrl+A</code> で全選択</li>
+            </ul>
+          </section>
+        </div>
+      </aside>
+
+      <!-- 左リサイズハンドル -->
+      <div id="splitLeft" class="c-split-col" title="左右にドラッグして左パネルの幅を調整" aria-label="左パネル幅調整"></div>
+
+      <!-- 中央ペイン：上＝回路図キャンバス、下＝疑似オシロスコープ -->
+      <main class="circuit-center" id="circuitCenter">
+        <div class="circuit-canvas-pane">
+          <div class="pane-header">
+            <span id="circuitModeLabel" class="mode-badge">選択 / 移動モード</span>
+            <span id="circuitStatusMsg" class="status-msg">シミュレーション実行中</span>
+            <span id="simTimeReadout" class="sim-time">t = 0.00 ms</span>
+          </div>
+          <div class="circuit-canvas-wrap" id="circuitCanvasWrap">
+            <canvas id="circuitCanvas"></canvas>
+            <div class="circuit-zoom-float" aria-label="表示倍率コントロール">
+              <button type="button" id="btnZoomOut" class="c-zoom-btn" title="縮小">−</button>
+              <button type="button" id="btnZoomLabel" class="c-zoom-label" title="クリックで100%にリセット">100%</button>
+              <button type="button" id="btnZoomIn" class="c-zoom-btn" title="拡大">＋</button>
+              <button type="button" id="btnZoomReset" class="c-zoom-btn" title="表示位置・倍率をリセット">⌂</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 回路/オシロ 上下リサイズハンドル -->
+        <div id="splitScope" class="c-split-row" title="上下にドラッグして回路図とオシロスコープの高さを調整" aria-label="オシロ高さ調整"></div>
+
+        <!-- 疑似オシロスコープ -->
+        <section class="scope-pane" id="scopePane" aria-label="疑似オシロスコープ">
+          <div class="scope-toolbar">
+            <div class="scope-title">
+              <span class="scope-led" id="scopeLed"></span>
+              <strong>オシロスコープ</strong>
+              <span class="scope-sub">ホイールで左右移動</span>
+            </div>
+            <div class="scope-controls">
+              <button type="button" id="btnScopeLive" class="btn btn-accent-outline btn-xs hidden" title="最新の波形位置へ戻る">⏭ 最新へ</button>
+              <label class="scope-ctl">
+                <span>時間/div</span>
+                <select id="selTimeDiv" class="select-input select-xs">
+                  <option value="0.0005">0.5 ms</option>
+                  <option value="0.001">1 ms</option>
+                  <option value="0.002" selected>2 ms</option>
+                  <option value="0.005">5 ms</option>
+                  <option value="0.01">10 ms</option>
+                  <option value="0.02">20 ms</option>
+                  <option value="0.05">50 ms</option>
+                </select>
+              </label>
+              <label class="scope-ctl">
+                <span>速度</span>
+                <select id="selSimSpeed" class="select-input select-xs">
+                  <option value="0.25">0.25×</option>
+                  <option value="0.5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="2">2×</option>
+                  <option value="5">5×</option>
+                </select>
+              </label>
+              <button type="button" id="btnScopeClear" class="btn btn-ghost btn-xs">波形クリア</button>
+            </div>
+          </div>
+
+          <div class="scope-canvas-wrap" id="scopeCanvasWrap">
+            <canvas id="scopeCanvas"></canvas>
+            <div id="scopeCursorInfo" class="scope-cursor-info hidden"></div>
+          </div>
+
+          <div id="scopeReadoutBar" class="scope-readout-bar"></div>
+        </section>
+      </main>
+
+      <!-- 右リサイズハンドル -->
+      <div id="splitRight" class="c-split-col" title="左右にドラッグして右パネルの幅を調整" aria-label="右パネル幅調整"></div>
+
+      <!-- 右パネル：プロパティ＆オシロプローブ管理 -->
+      <aside class="circuit-sidebar-right" id="sidebarRight">
+        <div class="panel-scroll">
+          <section class="c-section">
+            <h2 class="c-heading">選択中の素子</h2>
+            <div id="propPanel" class="prop-panel">
+              <p class="empty-hint">回路図上の素子をクリックすると、パラメータ編集と電圧・電流・電力の確認ができます。</p>
+            </div>
+          </section>
+
+          <section class="c-section">
+            <div class="c-heading-row">
+              <h2 class="c-heading">オシロ プローブ (最大4ch)</h2>
+              <button type="button" id="btnClearProbes" class="btn-link-sm">全解除</button>
+            </div>
+            <div id="probeList" class="probe-list"></div>
+          </section>
+
+          <section class="c-section">
+            <h2 class="c-heading">シミュレーション設定</h2>
+            <div class="form-group">
+              <label class="form-label" for="selSubsteps">演算精度（1フレームあたり）</label>
+              <select id="selSubsteps" class="select-input">
+                <option value="8">標準（軽量）</option>
+                <option value="20" selected>高精度（推奨）</option>
+                <option value="40">超高精度（共振・急峻波形用）</option>
+              </select>
+            </div>
+            <p class="solver-note">
+              修正節点解析法 (MNA) ＋ 後退オイラー法により、任意に接続した回路の過渡応答をリアルタイム計算します。
+            </p>
+          </section>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script defer src="js/circuit-solver.js"></script>
+  <script defer src="js/circuit-app.js"></script>
+</body>
+</html>
